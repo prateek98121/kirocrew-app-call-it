@@ -1,0 +1,53 @@
+{
+  "name": "call-it",
+  "version": "0.1.0",
+  "displayName": "Call It",
+  "description": "Run a prediction league in a Slack channel. Post a question with a measurable answer, let the channel reply with their calls, lock predictions on time, enter the answer, and post scores and season standings. Points only, and questions about events, never about people.",
+  "author": "prateek98121",
+  "license": "Apache-2.0",
+  "tags": ["predictions", "league", "slack", "team", "fun"],
+  "highlights": [
+    "Players just reply in a Slack thread. They need no access to Kiro Crew.",
+    "Predictions lock on time, and only each player's latest reply before the lock counts.",
+    "Replies are read by plain code, never by a model, so a reply can only ever be a prediction.",
+    "Pick-one questions pay more when fewer people get them right, and a 2x or 3x bet raises the stakes.",
+    "Points only. Questions about money or about people are refused."
+  ],
+  "backend": {
+    "hooks": {
+      "routes": "backend.routes:register_routes",
+      "on_startup": "backend.routes:on_startup",
+      "on_shutdown": "backend.routes:on_shutdown"
+    }
+  },
+  "ui": {
+    "entry": "dist/index.mjs",
+    "pages": [
+      {
+        "route": "/apps/call-it",
+        "label": "Call It",
+        "icon": "Trophy"
+      }
+    ]
+  },
+  "permissions": {
+    "api": [
+      "/api/apps/call-it",
+      "/api/apps/call-it/*"
+    ],
+    "storage": true,
+    "slack": true,
+    "network": false
+  },
+  "platform": {
+    "os": ["macos", "linux"]
+  },
+  "useCases": [
+    "Run a weekly prediction game in a team's fun channel, such as snow days, ship dates or game scores, with season standings."
+  ],
+  "configuration": [
+    "Call It reads Slack threads through your slack-mcp server, so slack-mcp must be set up in Kiro Crew.",
+    "To post as the Kiro Crew bot, add the league's channel in Settings, Messaging Channels, Slack. Otherwise Call It posts as you."
+  ],
+  "minKiroCrewVersion": "0.14.0"
+}

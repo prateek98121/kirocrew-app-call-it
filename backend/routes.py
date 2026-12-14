@@ -1,0 +1,161 @@
+"""Call It's in-gateway routes, served under ``/api/apps/call-it/``, and its
+lifecycle hooks. Every write passes the host's owner gate first."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from aiohttp import web
+
+from . import slack_mcp
+from .engine import Engine
+from .store import CallItError, Store
+
+
+@dataclass(frozen=True)
+class Route:
+    method: str
+    path: str
+    handler: Callable[..., Any]
+
+
+_ENGINES: dict[str, Engine] = {}
+
+
+def _engine(ctx: Any) -> Engine:
+    key = str(Path(getattr(ctx, "data_dir")))
+    engine = _ENGINES.get(key)
+    if engine is None:
+        engine = _ENGINES[key] = Engine(ctx, Store(Path(key)))
+    return engine
+
+
+async def on_startup(ctx: Any) -> None:
+    engine = _engine(ctx)
+    engine.ctx = ctx
+    engine.start()
+
+
+async def on_shutdown(ctx: Any) -> None:
+    engine = _ENGINES.pop(str(Path(getattr(ctx, "data_dir"))), None)
+    if engine is not None:
+        await engine.stop()
+
+
+def _error(exc: CallItError) -> web.Response:
+    return web.json_response({"ok": False, "code": exc.code, "error": exc.message}, status=exc.status)
+
+
+async def _body(request: web.Request) -> dict[str, Any]:
+    if not request.can_read_body:
+        return {}
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        raise CallItError("bad_input", "The request body is not valid JSON.") from exc
+    if not isinstance(body, dict):
+        raise CallItError("bad_input", "The request body must be a JSON object.")
+    return body
+
+
+async def _owner_denied(request: web.Request, ctx: Any, operation: str) -> web.Response | None:
+    gate = getattr(ctx, "require_owner", None)
+    if gate is None:
+        return web.json_response(
+            {"ok": False, "code": "owner_only", "error": "Owner authorization is unavailable on this host."},
+            status=403,
+        )
+    return await gate(request, operation)
+
+
+Handler = Callable[[web.Request, Any], Awaitable[web.Response]]
+Op = Callable[[web.Request, Engine, dict[str, Any]], Awaitable[Any]]
+
+
+def _handler(fn: Op, *, write: str | None = None) -> Handler:
+    async def handle(request: web.Request, ctx: Any) -> web.Response:
+        if write is not None:
+            denied = await _owner_denied(request, ctx, write)
+            if denied is not None:
+                return denied
+        try:
+            body = await _body(request) if request.method in ("POST", "PATCH", "PUT") else {}
+            result = await fn(request, _engine(ctx), body)
+        except CallItError as exc:
+            return _error(exc)
+        return web.json_response({"ok": True, **(result or {})})
+
+    return handle
+
+
+def _qid(request: web.Request) -> str:
+    return request.match_info["qid"]
+
+
+async def _state(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    view = await asyncio.to_thread(engine.store.view)
+    channel = view["league"]["channel"]
+    view["slack"] = {
+        "botReady": bool(channel) and await engine._bot_ready(channel),
+        "botSeam": getattr(engine.ctx, "slack", None) is not None,
+        "slackMcp": slack_mcp.resolve_launcher() is not None,
+    }
+    view["now"] = time.time()
+    return view
+
+
+async def _league(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    return {"league": await asyncio.to_thread(engine.store.update_league, body)}
+
+
+async def _create(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    q = await asyncio.to_thread(engine.store.create_question, body)
+    if body.get("post"):
+        try:
+            q = await engine.post_question(q["id"])
+        except CallItError as exc:
+            q = await asyncio.to_thread(engine.store.patch_question, q["id"], postError=exc.message)
+    return {"question": q}
+
+
+async def _post(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    return {"question": await engine.post_question(_qid(request))}
+
+
+async def _lock_now(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    qid = _qid(request)
+    q = await asyncio.to_thread(engine.store.get_question, qid)
+    if q["state"] == "posted" and q["lockAt"] > time.time():
+        await asyncio.to_thread(engine.store.patch_question, qid, lockAt=time.time())
+    return {"question": await engine.lock_question(qid)}
+
+
+async def _answer(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    return {"question": await engine.score_and_post(_qid(request), body.get("answer"), body.get("note") or "")}
+
+
+async def _delete(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    await asyncio.to_thread(engine.store.delete_question, _qid(request))
+    return {}
+
+
+async def _season(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    return {"season": await asyncio.to_thread(engine.store.new_season, body.get("name"))}
+
+
+def register_routes(ctx: Any) -> list[Route]:
+    h = _handler
+    return [
+        Route("GET", "/state", h(_state)),
+        Route("PATCH", "/league", h(_league, write="update_league")),
+        Route("POST", "/questions", h(_create, write="create_question")),
+        Route("POST", "/questions/{qid}/post", h(_post, write="post_question")),
+        Route("POST", "/questions/{qid}/lock", h(_lock_now, write="lock_question")),
+        Route("POST", "/questions/{qid}/answer", h(_answer, write="score_question")),
+        Route("DELETE", "/questions/{qid}", h(_delete, write="delete_question")),
+        Route("POST", "/seasons", h(_season, write="new_season")),
+    ]

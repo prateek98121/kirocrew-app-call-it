@@ -1,0 +1,180 @@
+"""Slack posting and reading, and the background tick that locks questions.
+
+Posting goes through Kiro Crew's own Slack connection (``ctx.slack``, posts show
+as the bot) when it is available for the league's channel, and otherwise through
+the owner's ``slack-mcp`` (posts show as the owner). Reading always goes through
+``slack-mcp``, once per question, at lock time.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import time
+from typing import Any
+
+from . import parser, posts, slack_mcp
+from .store import CallItError, Store
+
+log = logging.getLogger("call-it")
+TICK_SECONDS = 60
+_TS = re.compile(r'"(?:ts|messageTs|timestamp)"\s*:\s*"(\d{9,11}\.\d{3,6})"')
+_TS_ATTR = re.compile(r'\bts="(\d{9,11}\.\d{3,6})"')
+_PERMALINK_TS = re.compile(r"/p(\d{10})(\d{6})")
+
+
+def _extract_ts(result: Any) -> str:
+    """Find the posted message's ts in whatever shape slack-mcp answered."""
+    if isinstance(result, dict):
+        for key in ("ts", "messageTs"):
+            if isinstance(result.get(key), str) and result[key]:
+                return result[key]
+        msg = result.get("message")
+        if isinstance(msg, dict) and isinstance(msg.get("ts"), str):
+            return msg["ts"]
+        text = json.dumps(result)
+    else:
+        text = str(result or "")
+    for pat in (_TS, _TS_ATTR):
+        m = pat.search(text)
+        if m:
+            return m.group(1)
+    m = _PERMALINK_TS.search(text)
+    return f"{m.group(1)}.{m.group(2)}" if m else ""
+
+
+class Engine:
+    def __init__(self, ctx: Any, store: Store) -> None:
+        self.ctx = ctx
+        self.store = store
+        self._task: asyncio.Task | None = None
+        self._busy = asyncio.Lock()
+
+    # ------------------------------------------------------------ posting
+    async def _bot_ready(self, channel: str) -> bool:
+        slack = getattr(self.ctx, "slack", None)
+        if slack is None:
+            return False
+        try:
+            return bool(await asyncio.to_thread(slack.available)) and bool(
+                await asyncio.to_thread(slack.allows_channel, channel))
+        except Exception:  # noqa: BLE001 - a host without the seam reads as not ready
+            return False
+
+    async def poster(self) -> str:
+        league = self.store.read()["league"]
+        mode = league.get("postAs", "auto")
+        if mode == "me":
+            return "me"
+        if await self._bot_ready(league["channel"]):
+            return "bot"
+        if mode == "bot":
+            raise CallItError("bot_unavailable", "Kiro Crew's Slack connection cannot post in this channel. "
+                              "Add the channel in Settings, Messaging Channels, Slack, or switch to posting as you.")
+        return "me"
+
+    async def post(self, text: str, *, thread_ts: str | None = None, mode: str | None = None) -> tuple[str, str]:
+        league = self.store.read()["league"]
+        channel = league["channel"]
+        if not channel:
+            raise CallItError("no_channel", "Set the league's Slack channel first.")
+        mode = mode or await self.poster()
+        if mode == "bot":
+            try:
+                ts = await self.ctx.slack.post(channel, text, thread_ts=thread_ts)
+            except Exception as exc:  # noqa: BLE001 - AppSlackRefused, AppSlackUnavailable, Slack errors
+                raise CallItError("slack_failed", f"Kiro Crew's Slack connection refused the post: {exc}", 502) from exc
+        else:
+            try:
+                result = await slack_mcp.post_message(channel, text, thread_ts=thread_ts)
+            except slack_mcp.SlackMcpError as exc:
+                raise CallItError("slack_failed", str(exc), 502) from exc
+            ts = _extract_ts(result)
+        if not ts:
+            raise CallItError("slack_failed", "Slack accepted the post but returned no message timestamp.", 502)
+        return ts, mode
+
+    # ---------------------------------------------------------- questions
+    async def post_question(self, qid: str) -> dict[str, Any]:
+        q = self.store.get_question(qid)
+        if q["state"] != "draft":
+            raise CallItError("bad_state", "This question is already posted.")
+        if q["lockAt"] < time.time() + 60:
+            raise CallItError("bad_input", "The lock time has passed. Delete this draft and create it again.")
+        league = self.store.read()["league"]
+        ts, mode = await self.post(posts.question_post(q, league["timezone"]))
+        return self.store.patch_question(qid, state="posted", postTs=ts, postedAs=mode,
+                                         channel=league["channel"], ourTs=[ts], postError="")
+
+    async def lock_question(self, qid: str) -> dict[str, Any]:
+        q = self.store.get_question(qid)
+        if q["state"] != "posted":
+            raise CallItError("bad_state", "Only a posted question can be locked.")
+        self.store.patch_question(qid, state="locking")
+        try:
+            payload = await slack_mcp.get_thread(q["channel"], q["postTs"])
+            snap = parser.snapshot(payload, kind="number" if q["kind"] == "number" else "pick",
+                                   options=q["options"], parent_ts=q["postTs"], lock_ts=float(q["lockAt"]),
+                                   skip_ts=set(q.get("ourTs") or []))
+        except (slack_mcp.SlackMcpError, ValueError) as exc:
+            self.store.record_lock_failure(qid, str(exc))
+            raise CallItError("slack_failed", f"Could not read the thread: {exc}", 502) from exc
+        q = self.store.record_lock(qid, snap, time.time())
+        try:
+            ts, _ = await self.post(posts.lock_post(q), thread_ts=q["postTs"], mode=q["postedAs"])
+            q = self.store.patch_question(qid, ourTs=[*q.get("ourTs", []), ts])
+        except CallItError as exc:
+            q = self.store.patch_question(qid, postError=exc.message)
+        return q
+
+    async def score_and_post(self, qid: str, answer: Any, note: str) -> dict[str, Any]:
+        q = self.store.score(qid, answer, note)
+        text = posts.results_post(q, self.store.standings())
+        try:
+            ts, _ = await self.post(text, thread_ts=q["postTs"], mode=q["postedAs"])
+            q = self.store.patch_question(qid, resultsPosted=True, postError="",
+                                          ourTs=[*q.get("ourTs", []), ts])
+        except CallItError as exc:
+            q = self.store.patch_question(qid, postError=exc.message)
+        return q
+
+    # --------------------------------------------------------------- tick
+    async def tick(self) -> None:
+        if self._busy.locked():
+            return
+        async with self._busy:
+            for q in self.store.due_for_lock():
+                try:
+                    await self.lock_question(q["id"])
+                except CallItError as exc:
+                    log.warning("call-it: lock of %s failed: %s", q["id"], exc.message)
+
+    def _recover(self) -> None:
+        """A question left in 'locking' by a restart goes back to 'posted' to retry."""
+        for q in self.store.read()["questions"]:
+            if q["state"] == "locking":
+                self.store.patch_question(q["id"], state="posted")
+
+    async def _loop(self) -> None:
+        self._recover()
+        while True:
+            try:
+                await self.tick()
+            except Exception:  # noqa: BLE001 - keep the loop alive
+                log.exception("call-it: tick failed")
+            await asyncio.sleep(TICK_SECONDS)
+
+    def start(self) -> None:
+        if self._task is None or self._task.done():
+            self._task = asyncio.get_running_loop().create_task(self._loop(), name="call-it-tick")
+
+    async def stop(self) -> None:
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass

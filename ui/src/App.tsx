@@ -1,0 +1,353 @@
+import { useAppApi, useNotify } from '@kirocrew/app-sdk'
+import { Badge, Btn, Card, CardTitle, EmptyState, Input, PageHeader } from '@kirocrew/app-sdk/ui'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { STYLES } from './styles'
+
+const BASE = '/api/apps/call-it'
+
+type Kind = 'number' | 'pick' | 'yesno'
+type State = 'draft' | 'posted' | 'locking' | 'locked' | 'scored'
+type Entry = { user_id: string; name: string; value: number; multiplier: number }
+type Result = Entry & { base: number; points: number }
+type Question = {
+  id: string; text: string; kind: Kind; options: string[]; tolerance: number | null; lockAt: number
+  state: State; postedAs: string; entries: Entry[]; unreadable: { name: string; raw: string }[]; late: number
+  lockAttempts: number; lockError: string; postError: string; answer: number | null; answerNote: string
+  results: Result[]; resultsPosted: boolean
+}
+type League = { channel: string; channelName: string; timezone: string; postAs: 'auto' | 'bot' | 'me' }
+type Row = { user_id: string; name: string; points: number; played: number; wins: number }
+type View = {
+  league: League; season: { id: string; name: string } | null; questions: Question[]; standings: Row[]
+  slack: { botReady: boolean; botSeam: boolean; slackMcp: boolean }; lockFlagAfter: number
+}
+type Api = ReturnType<typeof useAppApi>
+
+function errText(e: unknown): string {
+  const anyE = e as { body?: { error?: string }; message?: string; data?: { error?: string } }
+  return anyE?.body?.error || anyE?.data?.error || anyE?.message || 'Something went wrong.'
+}
+
+async function call<T>(api: Api, method: 'get' | 'post' | 'patch' | 'del', path: string, body?: unknown): Promise<T> {
+  const url = `${BASE}${path}`
+  if (method === 'get') return api.get(url) as Promise<T>
+  if (method === 'del') return api.del(url) as Promise<T>
+  return (api[method] as (u: string, b?: unknown) => Promise<T>)(url, body ?? {})
+}
+
+function fmtWhen(epoch: number, tz: string): string {
+  try {
+    return new Date(epoch * 1000).toLocaleString(undefined, {
+      timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+    })
+  } catch {
+    return new Date(epoch * 1000).toLocaleString()
+  }
+}
+
+function fmtValue(q: Question, v: number): string {
+  return q.kind === 'number' ? String(v) : q.options[v] ?? '?'
+}
+
+const STATE_LABEL: Record<State, [string, string]> = {
+  draft: ['Draft', 'muted'], posted: ['Open', 'aim'], locking: ['Locking', 'warn'],
+  locked: ['Locked, needs answer', 'warn'], scored: ['Scored', 'ok'],
+}
+
+/* ------------------------------------------------------------------ */
+
+export default function CallIt() {
+  const api = useAppApi()
+  const notify = useNotify()
+  const [view, setView] = useState<View | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      setView(await call<View>(api, 'get', '/state'))
+    } catch (e) {
+      notify(errText(e), { type: 'error' })
+    }
+  }, [api, notify])
+
+  useEffect(() => {
+    load()
+    const t = setInterval(load, 30_000)
+    return () => clearInterval(t)
+  }, [load])
+
+  const run = useCallback(async (fn: () => Promise<unknown>, ok?: string) => {
+    try {
+      await fn()
+      if (ok) notify(ok, { type: 'success' })
+    } catch (e) {
+      notify(errText(e), { type: 'error' })
+    }
+    await load()
+  }, [load, notify])
+
+  const open = useMemo(() => view?.questions.filter((q) => q.state !== 'scored') ?? [], [view])
+  const done = useMemo(() => view?.questions.filter((q) => q.state === 'scored') ?? [], [view])
+
+  return (
+    <>
+      <style>{STYLES}</style>
+      <PageHeader title="Call It" subtitle="A prediction league for your Slack channel. Points only, bragging rights included." />
+      {!view ? <p className="ci-pad ci-muted">Loading…</p> : (
+        <div className="ci-root">
+          <div className="ci-main">
+            {!view.league.channel && (
+              <EmptyState
+                icon={<span style={{ fontSize: 32 }}>🔮</span>}
+                title="Pick a channel to start"
+                subtitle="Set the Slack channel on the right, then ask your first question."
+              />
+            )}
+            {view.league.channel && <NewQuestion api={api} run={run} tz={view.league.timezone} />}
+            {open.map((q) => <QuestionCard key={q.id} q={q} view={view} api={api} run={run} />)}
+            {done.length > 0 && <h3 className="ci-h3">Scored</h3>}
+            {done.map((q) => <QuestionCard key={q.id} q={q} view={view} api={api} run={run} />)}
+          </div>
+          <aside className="ci-side">
+            <Standings view={view} api={api} run={run} />
+            <Setup view={view} api={api} run={run} />
+          </aside>
+        </div>
+      )}
+    </>
+  )
+}
+
+type RunFn = (fn: () => Promise<unknown>, ok?: string) => Promise<void>
+
+/* ------------------------------------------------------------------ */
+
+function Setup({ view, api, run }: { view: View; api: Api; run: RunFn }) {
+  const [channel, setChannel] = useState(view.league.channel)
+  const [channelName, setChannelName] = useState(view.league.channelName)
+  const [tz, setTz] = useState(view.league.timezone)
+  const [postAs, setPostAs] = useState(view.league.postAs)
+  const s = view.slack
+  return (
+    <Card>
+      <CardTitle>League setup</CardTitle>
+      <div className="ci-form">
+        <label className="ci-field">Slack channel ID
+          <Input value={channel} placeholder="C0123456789" onChange={(e) => setChannel(e.target.value.trim())} />
+        </label>
+        <label className="ci-field">Channel name (for this page)
+          <Input value={channelName} placeholder="#fun" onChange={(e) => setChannelName(e.target.value)} />
+        </label>
+        <label className="ci-field">Time zone
+          <Input value={tz} onChange={(e) => setTz(e.target.value)} />
+        </label>
+        <label className="ci-field">Post as
+          <select className="ci-select" value={postAs} onChange={(e) => setPostAs(e.target.value as League['postAs'])}>
+            <option value="auto">Kiro Crew bot when it can, else me</option>
+            <option value="bot">Kiro Crew bot only</option>
+            <option value="me">Me (through slack-mcp)</option>
+          </select>
+        </label>
+        <Btn primary onClick={() => run(() => call(api, 'patch', '/league', { channel, channelName, timezone: tz, postAs }), 'Saved.')}>
+          Save
+        </Btn>
+      </div>
+      <div className="ci-status">
+        <div>{s.slackMcp ? <Badge variant="ok">slack-mcp found</Badge> : <Badge variant="warn">slack-mcp missing</Badge>}
+          <span className="ci-muted ci-small"> Reads the threads.</span></div>
+        <div>{s.botReady ? <Badge variant="ok">Bot can post here</Badge> : <Badge variant="muted">Bot can't post here</Badge>}
+          <span className="ci-muted ci-small">
+            {s.botReady ? ' Posts show as the Kiro Crew bot.' : s.botSeam
+              ? ' Add the channel in Settings, Messaging Channels, Slack, or posts show as you.'
+              : ' This Kiro Crew has no app Slack access, so posts show as you.'}
+          </span></div>
+      </div>
+    </Card>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+
+function defaultLock(): string {
+  const d = new Date(Date.now() + 24 * 3600 * 1000)
+  d.setMinutes(0, 0, 0)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function NewQuestion({ api, run, tz }: { api: Api; run: RunFn; tz: string }) {
+  const [text, setText] = useState('')
+  const [kind, setKind] = useState<Kind>('yesno')
+  const [options, setOptions] = useState('')
+  const [tolerance, setTolerance] = useState('')
+  const [lock, setLock] = useState(defaultLock())
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (post: boolean) => {
+    setBusy(true)
+    const lockAt = new Date(lock).getTime() / 1000
+    await run(async () => {
+      const out = await call<{ question: Question }>(api, 'post', '/questions', {
+        text, kind, lockAt, post,
+        options: kind === 'pick' ? options.split('\n').map((o) => o.trim()).filter(Boolean) : undefined,
+        tolerance: kind === 'number' ? Number(tolerance) : undefined,
+      })
+      if (post && out.question.postError) throw new Error(`Saved as a draft. Posting failed: ${out.question.postError}`)
+      setText(''); setOptions(''); setTolerance('')
+    }, post ? 'Posted to Slack.' : 'Saved as a draft.')
+    setBusy(false)
+  }
+
+  return (
+    <Card>
+      <CardTitle>New question</CardTitle>
+      <div className="ci-form">
+        <Input value={text} placeholder="Will it snow in Seattle before New Year's?" onChange={(e) => setText(e.target.value)} />
+        <div className="ci-grid">
+          <label className="ci-field">Type
+            <select className="ci-select" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+              <option value="yesno">Yes / no</option>
+              <option value="pick">Pick one</option>
+              <option value="number">Number</option>
+            </select>
+          </label>
+          <label className="ci-field">Predictions lock (your local time)
+            <Input type="datetime-local" value={lock} onChange={(e) => setLock(e.target.value)} />
+          </label>
+          {kind === 'number' && (
+            <label className="ci-field">Tolerance (how far off still scores)
+              <Input type="number" min="0" value={tolerance} placeholder="5" onChange={(e) => setTolerance(e.target.value)} />
+            </label>
+          )}
+        </div>
+        {kind === 'pick' && (
+          <label className="ci-field">Options, one per line
+            <textarea className="ci-textarea" rows={4} value={options} placeholder={'Team Red\nTeam Blue'}
+              onChange={(e) => setOptions(e.target.value)} />
+          </label>
+        )}
+        <p className="ci-muted ci-small">Slack posts show the lock time in {tz}. Questions about money or about people are refused.</p>
+        <div className="ci-row">
+          <Btn primary busy={busy} disabled={!text.trim()} onClick={() => submit(true)}>Create and post</Btn>
+          <Btn busy={busy} disabled={!text.trim()} onClick={() => submit(false)}>Save draft</Btn>
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+
+function QuestionCard({ q, view, api, run }: { q: Question; view: View; api: Api; run: RunFn }) {
+  const [answer, setAnswer] = useState(q.answer === null ? '' : String(q.answer))
+  const [note, setNote] = useState(q.answerNote)
+  const [fixing, setFixing] = useState(false)
+  const [label, variant] = STATE_LABEL[q.state]
+  const tz = view.league.timezone
+  const del = () => {
+    if (window.confirm('Delete this question? Its points come off the standings.')) {
+      run(() => call(api, 'del', `/questions/${q.id}`), 'Deleted.')
+    }
+  }
+  const score = () => run(() => call(api, 'post', `/questions/${q.id}/answer`, { answer: Number(answer), note }), 'Scored.')
+    .then(() => setFixing(false))
+
+  return (
+    <Card>
+      <div className="ci-qhead">
+        <div>
+          <div className="ci-qtext">{q.text}</div>
+          <div className="ci-muted ci-small">
+            {q.kind === 'number' ? `Number, tolerance ${q.tolerance}` : q.options.join(' · ')}
+            {' · '}locks {fmtWhen(q.lockAt, tz)}{q.postedAs ? ` · posted as ${q.postedAs === 'bot' ? 'bot' : 'you'}` : ''}
+          </div>
+        </div>
+        <Badge variant={variant as 'ok'}>{label}</Badge>
+      </div>
+
+      {q.postError && <p className="ci-error">Slack post failed: {q.postError}</p>}
+      {q.lockError && q.state === 'posted' && (
+        <p className="ci-error">Reading the thread failed{q.lockAttempts >= view.lockFlagAfter ? ` ${q.lockAttempts} times` : ''}: {q.lockError}
+          {q.lockAttempts >= view.lockFlagAfter ? ' Retrying every 15 minutes.' : ' Retrying shortly.'}</p>
+      )}
+
+      {(q.state === 'locked' || q.state === 'scored') && (
+        <div className="ci-small ci-muted ci-top">
+          {q.entries.length} {q.entries.length === 1 ? 'call' : 'calls'}
+          {q.unreadable.length > 0 && ` · couldn't read ${q.unreadable.map((u) => u.name).join(', ')}`}
+          {q.late > 0 && ` · ${q.late} late or edited`}
+        </div>
+      )}
+
+      {q.state === 'locked' && q.entries.length > 0 && (
+        <ul className="ci-entries">
+          {q.entries.map((e) => <li key={e.user_id}>{e.name}: {fmtValue(q, e.value)}{e.multiplier > 1 ? ` (${e.multiplier}x)` : ''}</li>)}
+        </ul>
+      )}
+
+      {q.state === 'scored' && !fixing && (
+        <>
+          <div className="ci-top"><strong>Answer:</strong> {q.answer !== null && fmtValue(q, q.answer)}
+            {q.answerNote && <span className="ci-muted"> · {q.answerNote}</span>}</div>
+          <table className="ci-table">
+            <tbody>
+              {q.results.map((r) => (
+                <tr key={r.user_id}><td>{r.name}</td><td>{fmtValue(q, r.value)}{r.multiplier > 1 ? ` ${r.multiplier}x` : ''}</td>
+                  <td className={r.points < 0 ? 'ci-neg' : ''}>{r.points > 0 ? '+' : ''}{r.points}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {(q.state === 'locked' || fixing) && (
+        <div className="ci-row ci-wrap ci-top">
+          {q.kind === 'number'
+            ? <Input type="number" value={answer} placeholder="The real answer" onChange={(e) => setAnswer(e.target.value)} />
+            : (
+              <select className="ci-select" value={answer} onChange={(e) => setAnswer(e.target.value)}>
+                <option value="">Correct option…</option>
+                {q.options.map((o, i) => <option key={o} value={i}>{o}</option>)}
+              </select>
+            )}
+          <Input value={note} placeholder="Source, e.g. a link" onChange={(e) => setNote(e.target.value)} />
+          <Btn primary disabled={answer === ''} onClick={score}>{fixing ? 'Re-score and post' : 'Score and post'}</Btn>
+          {fixing && <Btn onClick={() => setFixing(false)}>Cancel</Btn>}
+        </div>
+      )}
+
+      <div className="ci-row ci-top">
+        {q.state === 'draft' && <Btn primary onClick={() => run(() => call(api, 'post', `/questions/${q.id}/post`), 'Posted to Slack.')}>Post to Slack</Btn>}
+        {q.state === 'posted' && <Btn onClick={() => run(() => call(api, 'post', `/questions/${q.id}/lock`), 'Locked.')}>Lock now</Btn>}
+        {q.state === 'scored' && !fixing && <button className="ci-link" onClick={() => setFixing(true)}>Correct the answer</button>}
+        <button className="ci-link ci-danger" onClick={del}>Delete</button>
+      </div>
+    </Card>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+
+function Standings({ view, api, run }: { view: View; api: Api; run: RunFn }) {
+  const newSeason = () => {
+    const name = window.prompt('Name the new season. Current standings are kept with the old season.', 'Season 2')
+    if (name) run(() => call(api, 'post', '/seasons', { name }), `Started ${name}.`)
+  }
+  return (
+    <Card>
+      <CardTitle>{view.season?.name ?? 'Season'} standings</CardTitle>
+      {view.standings.length === 0
+        ? <p className="ci-muted ci-small">No scored questions yet.</p>
+        : (
+          <table className="ci-table">
+            <tbody>
+              {view.standings.map((r, i) => (
+                <tr key={r.user_id}><td>{i + 1}</td><td>{r.name}</td><td>{r.points}</td>
+                  <td className="ci-muted ci-small">{r.played} played</td></tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      <button className="ci-link ci-top" onClick={newSeason}>Start a new season</button>
+    </Card>
+  )
+}
