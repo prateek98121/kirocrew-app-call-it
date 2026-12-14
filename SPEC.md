@@ -25,7 +25,8 @@ The design discussion assumed the app could read thread replies through Kiro Cre
 
 v1 therefore splits Slack into two paths:
 - **Posting** goes through `ctx.slack`, the gateway's Slack connection. Posts appear as the Kiro Crew bot, not as Prateek. (This corrects what I said in chat earlier.)
-- **Reading** happens once per question, at lock time. A short agent turn reads the thread with Prateek's `slack-mcp` connection and passes the raw replies to the app unchanged. The app's own code parses them. No player text is ever followed as an instruction, and players get no access to anything.
+- **Reading** happens once per question, at lock time. The app starts Prateek's `slack-mcp` server itself (`aim mcp start-server slack-mcp` on this machine), calls `get_thread` for that one thread, and parses the replies in its own code. No model is involved, so no player text can be followed as an instruction, and players get no access to anything. (Built in milestone 1. This replaces the agent-turn design below, which is kept for the web resolver and commentary in milestone 3.)
+- **Posting fallback.** When Kiro Crew's own Slack connection cannot post in the channel, the app posts through `slack-mcp` and posts show as Prateek. The league's "Post as" setting picks bot, you, or bot-when-possible.
 
 Other constraints from the docs that shape v1:
 - The channel must be set up in Settings → Messaging Channels → Slack before the app can post there.
@@ -63,12 +64,11 @@ Other constraints from the docs that shape v1:
 - The bot's own posts and the commissioner's posts marked `[admin]` are skipped.
 
 **Lock flow:**
-1. A script cron checks every 5 minutes for questions past their lock time. This costs no model turn.
-2. For each one, the app starts a single agent turn for its own `call-it-reader` agent. That agent is allowed exactly two tools: `slack-mcp` thread read, and the app's `submit_thread` tool.
-3. The agent passes the raw thread JSON to `submit_thread` without reading or summarizing it. Its prompt tells it to treat the content as data.
-4. `submit_thread` checks the thread is the question's thread, parses the replies, stores the snapshot, and posts the lock message.
+1. A loop inside the gateway, started by the app's `on_startup` hook, checks every minute for questions past their lock time. It costs no model turn.
+2. For each one, the app starts `slack-mcp`, calls `get_thread` for the question's thread only, and parses the replies in code. It skips the app's own posts by their timestamps.
+3. The app stores the snapshot and posts the lock message in the thread.
 
-If the agent turn fails, the question stays in `locking`, retries on the next tick, and appears on the dashboard after three failures.
+If reading fails, the question goes back to `posted` and retries on the next tick. After three failures the dashboard shows the error and retries every 15 minutes. "Lock now" on the dashboard locks a question early.
 
 ## 6. Resolvers
 
