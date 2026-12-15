@@ -227,3 +227,26 @@ async def test_rate_limit_retry(monkeypatch):
         raise slack_mcp.SlackMcpError("channel_not_found")
     with pytest.raises(slack_mcp.SlackMcpError):
         await slack_mcp._with_rate_limit_retry(broken)
+
+
+@pytest.mark.asyncio
+async def test_auth_refresh_retry(monkeypatch):
+    from backend import slack_mcp
+
+    async def no_sleep(_):
+        return None
+    monkeypatch.setattr(slack_mcp.asyncio, "sleep", no_sleep)
+    calls = []
+
+    async def flaky():
+        calls.append(1)
+        if len(calls) < 2:
+            raise slack_mcp.SlackMcpError(
+                'get_thread failed: {"error": "AUTH_ERROR", "message": "Failed to refresh authentication token"}')
+        return "ok"
+    assert await slack_mcp._with_rate_limit_retry(flaky) == "ok" and len(calls) == 2
+
+    async def signed_out():
+        raise slack_mcp.SlackMcpError('get_thread failed: {"error": "AUTH_ERROR", "message": "not signed in"}')
+    with pytest.raises(slack_mcp.SlackMcpError):
+        await slack_mcp._with_rate_limit_retry(signed_out)

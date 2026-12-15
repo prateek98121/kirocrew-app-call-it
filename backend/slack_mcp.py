@@ -158,19 +158,33 @@ class SlackMcpSession:
 _RETRY_AFTER = re.compile(r'"retryAfterMs"\s*:\s*(\d+)')
 RATE_LIMIT_RETRIES = 2
 MAX_RETRY_WAIT = 60.0
+AUTH_RETRY_WAIT = 15.0
+
+
+def _retry_wait(text: str) -> float | None:
+    """Seconds to wait before retrying, or None when the error is not transient.
+
+    Slack answers 429 when sign-ins come too fast, and slack-mcp sometimes fails
+    to refresh its sign-in token once and succeeds a few seconds later. Both fail
+    before anything is sent, so a retry cannot post twice.
+    """
+    if "RATE_LIMITED" in text:
+        m = _RETRY_AFTER.search(text)
+        return min(MAX_RETRY_WAIT, (int(m.group(1)) / 1000 if m else 15) + 1)
+    if "AUTH_ERROR" in text and "refresh" in text.lower():
+        return AUTH_RETRY_WAIT
+    return None
 
 
 async def _with_rate_limit_retry(fn):
-    """Slack answers 429 when sign-ins come too fast. Wait as told, then retry."""
+    """Run a slack-mcp call, retrying transient rate-limit and token-refresh failures."""
     for attempt in range(RATE_LIMIT_RETRIES + 1):
         try:
             return await fn()
         except SlackMcpError as exc:
-            text = str(exc)
-            if "RATE_LIMITED" not in text or attempt == RATE_LIMIT_RETRIES:
+            wait = _retry_wait(str(exc))
+            if wait is None or attempt == RATE_LIMIT_RETRIES:
                 raise
-            m = _RETRY_AFTER.search(text)
-            wait = min(MAX_RETRY_WAIT, (int(m.group(1)) / 1000 if m else 15) + 1)
             await asyncio.sleep(wait)
 
 
