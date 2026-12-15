@@ -112,6 +112,13 @@ class Store:
             return league
         return self._mutate(fn)
 
+    def set_board(self, **fields: Any) -> dict[str, Any]:
+        def fn(data):
+            board = data["league"].setdefault("board", {})
+            board.update(fields)
+            return dict(board)
+        return self._mutate(fn)
+
     def set_identity(self, *, commissioner_id: str | None = None, bot_user_id: str | None = None) -> None:
         def fn(data):
             if commissioner_id:

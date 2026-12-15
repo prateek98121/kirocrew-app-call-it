@@ -161,6 +161,14 @@ async def _reject(request: web.Request, engine: Engine, body: dict[str, Any]) ->
     return {"question": await engine.reject_proposal(_qid(request))}
 
 
+async def _board(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    enabled = bool(body.get("enabled", True))
+    out = await engine.set_board_enabled(enabled, rebuild=bool(body.get("rebuild")))
+    if out.get("error"):
+        raise CallItError("board_failed", out["error"], 502)
+    return {"board": out}
+
+
 async def _delete(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
     await asyncio.to_thread(engine.store.delete_question, _qid(request))
     return {}
@@ -184,4 +192,5 @@ def register_routes(ctx: Any) -> list[Route]:
         Route("POST", "/questions/{qid}/reject", h(_reject, write="reject_answer")),
         Route("DELETE", "/questions/{qid}", h(_delete, write="delete_question")),
         Route("POST", "/seasons", h(_season, write="new_season")),
+        Route("POST", "/board", h(_board, write="update_board")),
     ]

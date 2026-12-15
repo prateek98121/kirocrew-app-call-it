@@ -23,7 +23,10 @@ type Resolver = {
   units?: string; yesIf?: number | null; repo?: string; check?: string; tagPattern?: string; pr?: number
   due?: number; resolveAt?: number
 }
-type League = { channel: string; channelName: string; timezone: string; postAs: 'auto' | 'bot' | 'me' }
+type League = {
+  channel: string; channelName: string; timezone: string; postAs: 'auto' | 'bot' | 'me'
+  board?: { enabled?: boolean; canvasId?: string; error?: string; updatedAt?: number }
+}
 type Row = { user_id: string; name: string; points: number; played: number; wins: number }
 type View = {
   league: League; season: { id: string; name: string } | null; questions: Question[]; standings: Row[]
@@ -141,6 +144,7 @@ export default function CallIt() {
           </div>
           <aside className="ci-side">
             <Standings view={view} api={api} run={run} />
+            <SlackBoard view={view} api={api} run={run} />
             <Setup view={view} api={api} run={run} />
           </aside>
         </div>
@@ -192,6 +196,35 @@ function Setup({ view, api, run }: { view: View; api: Api; run: RunFn }) {
               ? ' Add the channel in Settings, Messaging Channels, Slack, or posts show as you.'
               : ' This Kiro Crew has no app Slack access, so posts show as you.'}
           </span></div>
+      </div>
+    </Card>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+
+function SlackBoard({ view, api, run }: { view: View; api: Api; run: RunFn }) {
+  const b = view.league.board || {}
+  const set = (body: object, ok: string) => run(() => call(api, 'post', '/board', body), ok)
+  return (
+    <Card>
+      <CardTitle>Slack board</CardTitle>
+      <p className="ci-muted ci-small">
+        A canvas in the league channel with open questions, answers to come, standings and recent results.
+        Call It rewrites it within a minute of every change. It is written through your slack-mcp, so you show as its author.
+      </p>
+      {b.enabled && b.canvasId && !b.error && (
+        <p className="ci-small">
+          <Badge variant="ok">On</Badge> Shared in {view.league.channelName || view.league.channel}
+          {b.updatedAt ? `, updated ${fmtWhen(b.updatedAt, view.league.timezone)}` : ''}.
+        </p>
+      )}
+      {b.error && <p className="ci-error">{b.error}</p>}
+      <div className="ci-row ci-wrap ci-top">
+        {!b.enabled && <Btn primary disabled={!view.league.channel} onClick={() => set({ enabled: true }, 'Board created in Slack.')}>Create the Slack board</Btn>}
+        {b.enabled && <Btn onClick={() => set({ enabled: true }, 'Board updated.')}>Update now</Btn>}
+        {b.enabled && <button className="ci-link" onClick={() => set({ enabled: true, rebuild: true }, 'New board shared in Slack.')}>Make a new board</button>}
+        {b.enabled && <button className="ci-link" onClick={() => set({ enabled: false }, 'Board updates stopped.')}>Stop updating</button>}
       </div>
     </Card>
   )

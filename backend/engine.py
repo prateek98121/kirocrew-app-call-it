@@ -15,7 +15,7 @@ import re
 import time
 from typing import Any
 
-from . import agent, parser, posts, resolvers, slack_mcp, webpage
+from . import agent, board, parser, posts, resolvers, slack_mcp, webpage
 from .store import CallItError, Store
 
 log = logging.getLogger("kiro_crew.apps.call_it")
@@ -53,6 +53,8 @@ class Engine:
         self._task: asyncio.Task | None = None
         self._busy = asyncio.Lock()
         self.last_tick: float | None = None
+        self.board_dirty = True
+        self._board_lock = asyncio.Lock()
 
     # ------------------------------------------------------------ posting
     async def _bot_ready(self, channel: str) -> bool:
@@ -223,6 +225,65 @@ class Engine:
                                              nextResolveAt=max(outcome.retry_after, now + 60))
         return await self.score_and_post(qid, outcome.value, outcome.note, by="auto")
 
+    # -------------------------------------------------------------- board
+    @staticmethod
+    def _json(result: Any) -> Any:
+        if isinstance(result, (dict, list)):
+            return result
+        return parser.decode_thread(result)
+
+    async def refresh_board(self) -> dict[str, Any]:
+        """Create the Slack canvas board if needed, then rewrite its tables from the current state."""
+        async with self._board_lock:
+            return await self._refresh_board()
+
+    async def _refresh_board(self) -> dict[str, Any]:
+        data = self.store.read()
+        league = data["league"]
+        info = league.get("board") or {}
+        if not info.get("enabled"):
+            return info
+        channel = league.get("channel")
+        if not channel:
+            return self.store.set_board(error="Set the league's Slack channel first.")
+        view = self.store.view()
+        try:
+            async with slack_mcp.SlackMcpSession() as s:
+                canvas = info.get("canvasId") if info.get("channel") == channel else None
+                if not canvas:
+                    args = {"title": board.TITLE, "blocks": board.create_blocks(view)}
+                    made = self._json(await s.call("create_canvas", args))
+                    canvas = made.get("canvasId")
+                    if not canvas:
+                        raise slack_mcp.SlackMcpError("Slack did not return the new canvas's id.")
+                    await s.call("share_canvas", {"canvasId": canvas, "channel": channel})
+                    return self.store.set_board(canvasId=canvas, channel=channel, error="", updatedAt=time.time())
+                sections = self._json(await s.call("list_canvas_sections", {"canvasId": canvas})).get("sections") or []
+                cells, footer_id = board.locate(sections)
+                missing = [name for name in board.SECTIONS if name not in cells]
+                if missing:
+                    raise slack_mcp.SlackMcpError(f"The board canvas is missing its {missing[0]} table. Rebuild it "
+                                                  "from the Call It page.")
+                for name, rows in board.tables(view).items():
+                    await s.call("edit_canvas", {"canvasId": canvas, "op": "updateTable",
+                                                 "targetSectionId": cells[name], "rows": rows})
+                if footer_id:
+                    await s.call("edit_canvas", {"canvasId": canvas, "op": "replace", "targetSectionId": footer_id,
+                                                 "content": board.footer(view)})
+        except slack_mcp.SlackMcpError as exc:
+            self.board_dirty = True
+            return self.store.set_board(error=str(exc)[:300])
+        self.board_dirty = False
+        return self.store.set_board(error="", updatedAt=time.time())
+
+    async def set_board_enabled(self, enabled: bool, rebuild: bool = False) -> dict[str, Any]:
+        fields: dict[str, Any] = {"enabled": bool(enabled), "error": ""}
+        if rebuild:
+            fields["canvasId"] = ""
+        self.store.set_board(**fields)
+        self.board_dirty = True
+        return await self.refresh_board() if enabled else self.store.read()["league"].get("board", {})
+
     # --------------------------------------------------------------- tick
     async def tick(self) -> None:
         if self._busy.locked():
@@ -238,6 +299,21 @@ class Engine:
                     await self.resolve_question(q["id"])
                 except CallItError as exc:
                     log.warning("call-it: resolve of %s failed: %s", q["id"], exc.message)
+            await self._maybe_refresh_board()
+
+    def _board_fingerprint(self) -> str:
+        view = self.store.view()
+        return json.dumps([board.tables(view, now=0), view["season"]], sort_keys=True, default=str)
+
+    async def _maybe_refresh_board(self) -> None:
+        info = self.store.read()["league"].get("board") or {}
+        if not info.get("enabled"):
+            return
+        fp = self._board_fingerprint()
+        if self.board_dirty or fp != getattr(self, "_board_fp", None):
+            out = await self.refresh_board()
+            if not out.get("error"):
+                self._board_fp = fp
 
     def _recover(self) -> None:
         """A question left in 'locking' by a restart goes back to 'posted' to retry."""
