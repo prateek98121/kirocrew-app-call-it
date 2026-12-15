@@ -29,12 +29,14 @@ def question_post(q: dict[str, Any], tz: str) -> str:
     lines = [f"🔮 Call It: {q['text']}", ""]
     if q["kind"] == "number":
         lines.append("Reply in this thread with a number, for example: 4")
+        lines.append("Replies in the channel itself don't count, only replies in this thread.")
         lines.append(f"Closest call wins. Anything more than {_fmt_number(q['tolerance'])} off scores 0.")
     else:
         for i, opt in enumerate(q["options"]):
             lines.append(f"{chr(65 + i)}. {opt}")
         lines.append("")
         lines.append(f"Reply in this thread with a letter or an option, for example: {q['options'][0]}")
+        lines.append("Replies in the channel itself don't count, only replies in this thread.")
         lines.append("Fewer people right means more points for each of them.")
     lines.append("Feeling sure? Add 2x or 3x. Miss at 2x and you lose 25 points, at 3x you lose 50.")
     lines.append(f"Predictions lock {_when(q['lockAt'], tz)}. Your latest reply before then counts.")
