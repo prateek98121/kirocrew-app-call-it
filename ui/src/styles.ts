@@ -30,4 +30,6 @@ export const STYLES = `
 .ci-link { background: none; border: none; padding: 0; font: inherit; font-size: 12.5px; color: var(--accent); cursor: pointer; }
 .ci-link:hover { text-decoration: underline; }
 .ci-danger { color: var(--danger); }
+.ci-proposal { border: 1px solid var(--accent); background: var(--accent-subtle); color: var(--text); border-radius: 8px; padding: 10px 12px; }
+.ci-proposal a { color: var(--accent); }
 `

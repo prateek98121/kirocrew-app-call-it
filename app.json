@@ -1,15 +1,22 @@
 {
   "name": "call-it",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "Call It",
   "description": "Run a prediction league in a Slack channel. Post a question with a measurable answer, let the channel reply with their calls, lock predictions on time, enter the answer, and post scores and season standings. Points only, and questions about events, never about people.",
   "author": "prateek98121",
   "license": "Apache-2.0",
-  "tags": ["predictions", "league", "slack", "team", "fun"],
+  "tags": [
+    "predictions",
+    "league",
+    "slack",
+    "team",
+    "fun"
+  ],
   "highlights": [
     "Players just reply in a Slack thread. They need no access to Kiro Crew.",
     "Predictions lock on time, and only each player's latest reply before the lock counts.",
     "Replies are read by plain code, never by a model, so a reply can only ever be a prediction.",
+    "Answers can also come from Open-Meteo weather, GitHub, or a web page you choose. A web answer waits for you to confirm it before anything is scored.",
     "Pick-one questions pay more when fewer people get them right, and a 2x or 3x bet raises the stakes.",
     "Points only. Questions about money or about people are refused."
   ],
@@ -37,17 +44,22 @@
     ],
     "storage": true,
     "slack": true,
-    "network": true
+    "network": true,
+    "agentTurns": true
   },
   "platform": {
-    "os": ["macos", "linux"]
+    "os": [
+      "macos",
+      "linux"
+    ]
   },
   "useCases": [
     "Run a weekly prediction game in a team's fun channel, such as snow days, ship dates or game scores, with season standings."
   ],
   "configuration": [
     "Call It reads Slack threads through your slack-mcp server, so slack-mcp must be set up in Kiro Crew.",
-    "To post as the Kiro Crew bot, add the league's channel in Settings, Messaging Channels, Slack. Otherwise Call It posts as you."
+    "To post as the Kiro Crew bot, add the league's channel in Settings, Messaging Channels, Slack. Otherwise Call It posts as you.",
+    "Approve agent turns on Call It's app page to turn on web-page answers, written trash talk and the question check. Without them, Call It uses its built-in lines and keyword check."
   ],
   "minKiroCrewVersion": "0.14.0"
 }

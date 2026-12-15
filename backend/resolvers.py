@@ -107,6 +107,8 @@ def prepare(raw: dict[str, Any] | None, *, kind: str, lock_at: float, fetch: Fet
     rtype = raw.get("type") or "manual"
     if rtype == "manual":
         return {"type": "manual"}
+    if rtype == "web":
+        return _prepare_web(raw, lock_at=lock_at)
     if kind == "pick":
         raise ResolverError("Automatic answers work for number and yes / no questions. Use a manual answer for "
                             "pick-one questions.")
@@ -120,7 +122,23 @@ def prepare(raw: dict[str, Any] | None, *, kind: str, lock_at: float, fetch: Fet
         return _prepare_weather(raw, yes_if=yes_if, lock_at=lock_at, fetch=fetch)
     if rtype == "github":
         return _prepare_github(raw, kind=kind, yes_if=yes_if, lock_at=lock_at)
-    raise ResolverError("Pick an answer source: manual, weather or GitHub.")
+    raise ResolverError("Pick an answer source: manual, weather, GitHub or a web page.")
+
+
+def _prepare_web(raw: dict[str, Any], *, lock_at: float) -> dict[str, Any]:
+    from .webpage import PageError, check_url
+    try:
+        url = check_url(str(raw.get("url") or ""))
+    except PageError as exc:
+        raise ResolverError(str(exc)) from exc
+    what = " ".join(str(raw.get("what") or "").split())[:300]
+    try:
+        due = float(raw.get("due"))
+    except (TypeError, ValueError) as exc:
+        raise ResolverError("Set when the page should have the answer.") from exc
+    if lock_at >= due:
+        raise ResolverError("Predictions must lock before the page is checked.")
+    return {"type": "web", "url": url, "what": what, "due": due, "resolveAt": due}
 
 
 def _prepare_weather(raw: dict[str, Any], *, yes_if: float | None, lock_at: float, fetch: Fetch) -> dict[str, Any]:
@@ -303,6 +321,9 @@ def describe(r: dict[str, Any] | None) -> str:
     if r.get("type") == "weather":
         label = WEATHER_METRICS[r["metric"]][0]
         return f"Answer from Open-Meteo: {label} in {r['place']}, {r['start']} to {r['end']}."
+    if r.get("type") == "web":
+        host = urllib.parse.urlsplit(r["url"]).hostname
+        return f"Answer from {host}, checked by Call It and confirmed by the organizer."
     if r.get("type") == "github":
         if r["check"] == "release":
             what = f"a release of {r['repo']} tagged {r['tagPattern']}"

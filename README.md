@@ -18,6 +18,7 @@ Points only. Questions about money, bets or prizes, and questions about people (
 
 - **Weather**, from [Open-Meteo](https://open-meteo.com/), free with no key: days with rain or snow, total rain or snowfall, or the highest or lowest temperature for a place and a date range. Call It checks after the range ends, and again every 3 hours until Open-Meteo has every day. A yes / no question says the value that makes it Yes.
 - **GitHub**, from the public GitHub API, public repositories only: whether a release matching a tag pattern ships by a deadline, whether a pull request merges by a deadline, or the star count at a time. A release or merge that happens before the deadline answers Yes as soon as predictions are locked.
+- **A web page** you choose, for anything else, such as a game score. At the time you set, Call It loads the page (https only, public addresses only) and asks a tool-less model to find the answer and quote the words that show it. Call It keeps the answer only if those words really are on the page, then shows it to you with the quote and a link. Nothing is scored until you click **Confirm and score**.
 - Predictions must lock before the date range starts or the deadline.
 - If no answer arrives within 7 days of the due date, the question asks you for it. You can enter or correct any answer by hand, and the page shows every change.
 
@@ -33,13 +34,17 @@ Points only. Questions about money, bets or prizes, and questions about people (
 - **Posting.** If Kiro Crew's own Slack connection can post in the league's channel, posts show as the Kiro Crew bot. Add the channel in Settings, Messaging Channels, Slack. Otherwise Call It posts through `slack-mcp`, and posts show as you. The setup card says which applies.
 - Players need nothing beyond Slack. They get no access to Kiro Crew.
 
+## Trash talk and the question check
+
+With agent turns approved on the app's page, a tool-less model writes one or two lines of trash talk for each results post, aimed at the calls and never the people, and checks each new question for anything about a named person. The keyword check always runs as well. Without agent turns, Call It uses its built-in lines and the keyword check only.
+
 ## Data
 
 Everything lives in the app's data folder on your machine, in `callit.json`: the league settings, questions, each player's Slack ID, display name and calls, and scores.
 
 ## Status
 
-Milestones 1 and 2 of the [spec](SPEC.md): questions, posting, locking, reading replies, manual answers, and automatic answers from weather and GitHub. The web-page answer source and written commentary come next.
+Milestones 1 to 3 of the [spec](SPEC.md): questions, posting, locking, reading replies, manual answers, automatic answers from weather and GitHub, confirmed answers from a web page, written trash talk and the question check. Milestone 4 is the App Store listing.
 
 ## Development
 

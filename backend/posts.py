@@ -21,7 +21,7 @@ def _fmt_number(v: float) -> str:
     return str(int(v)) if float(v).is_integer() else f"{v:g}"
 
 
-def _value(q: dict[str, Any], value: Any) -> str:
+def value_text(q: dict[str, Any], value: Any) -> str:
     if q["kind"] == "number":
         return _fmt_number(float(value))
     return q["options"][int(value)]
@@ -82,9 +82,10 @@ _MISS = [
 ]
 
 
-def results_post(q: dict[str, Any], standings: list[dict[str, Any]], rng: random.Random | None = None) -> str:
+def results_post(q: dict[str, Any], standings: list[dict[str, Any]], rng: random.Random | None = None,
+                 commentary: str | None = None) -> str:
     rng = rng or random.Random(q["id"])
-    lines = [f"✅ The answer: {_value(q, q['answer'])}"]
+    lines = [f"✅ The answer: {value_text(q, q['answer'])}"]
     if q.get("answerNote"):
         lines.append(f"Source: {q['answerNote']}")
     results = q["results"]
@@ -94,16 +95,18 @@ def results_post(q: dict[str, Any], standings: list[dict[str, Any]], rng: random
     lines.append("")
     for i, r in enumerate(results[:3]):
         mult = f" ({r['multiplier']}x)" if r["multiplier"] > 1 else ""
-        lines.append(f"{i + 1}. {r['name']}: {_value(q, r['value'])}{mult}, {r['points']:+d}")
+        lines.append(f"{i + 1}. {r['name']}: {value_text(q, r['value'])}{mult}, {r['points']:+d}")
     lines.append("")
     top = results[0]
-    if top["base"] > 0:
+    if commentary:
+        lines.append(commentary)
+    elif top["base"] > 0:
         lines.append(rng.choice(_WIN).format(name=top["name"]))
-    bold = [r for r in results if r["multiplier"] > 1 and r["base"] > 0]
+    bold = [] if commentary else [r for r in results if r["multiplier"] > 1 and r["base"] > 0]
     if bold:
         b = max(bold, key=lambda r: r["points"])
         lines.append(rng.choice(_BOLD).format(name=b["name"], mult=b["multiplier"]))
-    misses = [r for r in results if r["multiplier"] > 1 and r["base"] == 0]
+    misses = [] if commentary else [r for r in results if r["multiplier"] > 1 and r["base"] == 0]
     if misses:
         m = misses[0]
         lines.append(rng.choice(_MISS).format(name=m["name"], mult=m["multiplier"]))

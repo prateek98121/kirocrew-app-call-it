@@ -117,6 +117,9 @@ async def _league(request: web.Request, engine: Engine, body: dict[str, Any]) ->
 
 
 async def _create(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    kind = body.get("kind")
+    options = ["Yes", "No"] if kind == "yesno" else [str(o) for o in (body.get("options") or [])]
+    await engine.check_question(" ".join(str(body.get("text") or "").split()), options)
     resolver = await engine.prepare_resolver(body.get("resolver"), kind=body.get("kind"), lock_at=body.get("lockAt"))
     q = await asyncio.to_thread(engine.store.create_question, body, resolver)
     if body.get("post"):
@@ -150,6 +153,14 @@ async def _resolve_now(request: web.Request, engine: Engine, body: dict[str, Any
     return {"question": await engine.resolve_question(q["id"])}
 
 
+async def _confirm(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    return {"question": await engine.confirm_proposal(_qid(request))}
+
+
+async def _reject(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    return {"question": await engine.reject_proposal(_qid(request))}
+
+
 async def _delete(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
     await asyncio.to_thread(engine.store.delete_question, _qid(request))
     return {}
@@ -169,6 +180,8 @@ def register_routes(ctx: Any) -> list[Route]:
         Route("POST", "/questions/{qid}/lock", h(_lock_now, write="lock_question")),
         Route("POST", "/questions/{qid}/answer", h(_answer, write="score_question")),
         Route("POST", "/questions/{qid}/resolve", h(_resolve_now, write="resolve_question")),
+        Route("POST", "/questions/{qid}/confirm", h(_confirm, write="confirm_answer")),
+        Route("POST", "/questions/{qid}/reject", h(_reject, write="reject_answer")),
         Route("DELETE", "/questions/{qid}", h(_delete, write="delete_question")),
         Route("POST", "/seasons", h(_season, write="new_season")),
     ]

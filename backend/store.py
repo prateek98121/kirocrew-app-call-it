@@ -230,7 +230,7 @@ class Store:
                {"at": _now(), "by": by, "answer": answer, "previous": q.get("answer"), "note": str(note or "")[:300]}]
         return self.patch_question(qid, state="scored", answer=answer, answerNote=str(note or "")[:300],
                                    results=results, scoredAt=_now(), resultsPosted=False, answerLog=log[-50:],
-                                   needsAnswer=False, resolveError="")
+                                   needsAnswer=False, resolveError="", proposal=None)
 
     def due_for_lock(self, now: float | None = None) -> list[dict[str, Any]]:
         now = _now() if now is None else now
@@ -252,6 +252,8 @@ class Store:
             r = q.get("resolver") or {}
             if q["state"] != "locked" or r.get("type") in (None, "manual") or q.get("needsAnswer"):
                 continue
+            if q.get("proposal"):
+                continue  # waiting for the organizer to confirm a web answer
             if now >= float(q.get("nextResolveAt") or 0):
                 due.append(q)
         return due

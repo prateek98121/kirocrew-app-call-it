@@ -15,7 +15,7 @@ import re
 import time
 from typing import Any
 
-from . import parser, posts, resolvers, slack_mcp
+from . import agent, parser, posts, resolvers, slack_mcp, webpage
 from .store import CallItError, Store
 
 log = logging.getLogger("kiro_crew.apps.call_it")
@@ -133,7 +133,12 @@ class Engine:
 
     async def score_and_post(self, qid: str, answer: Any, note: str, by: str = "commissioner") -> dict[str, Any]:
         q = self.store.score(qid, answer, note, by=by)
-        text = posts.results_post(q, self.store.standings())
+        calls = [f"{r['name']}: {posts.value_text(q, r['value'])}, {r['multiplier']}x, {r['points']:+d}"
+                 for r in q["results"]]
+        comment = await agent.write_commentary(self.ctx, q, posts.value_text(q, q["answer"]), calls)
+        if comment:
+            q = self.store.patch_question(qid, commentary=comment)
+        text = posts.results_post(q, self.store.standings(), commentary=comment)
         try:
             ts, _ = await self.post(text, thread_ts=q["postTs"], mode=q["postedAs"])
             q = self.store.patch_question(qid, resultsPosted=True, postError="",
@@ -155,12 +160,56 @@ class Engine:
         except resolvers.ResolverError as exc:
             raise CallItError("bad_resolver", str(exc)) from exc
 
+    async def check_question(self, text: str, options: list[str]) -> None:
+        reason = await agent.check_question(self.ctx, text, options)
+        if reason:
+            raise CallItError("guardrail", reason)
+
+    async def _propose_web_answer(self, q: dict[str, Any], now: float, give_up_at: float) -> dict[str, Any]:
+        """Read the page and store a proposed answer. Nothing is scored until the organizer confirms."""
+        r = q["resolver"]
+        if now < float(r["resolveAt"]):
+            return self.store.patch_question(q["id"], nextResolveAt=r["resolveAt"],
+                                             resolveStatus="Waiting for the time you set to check the page.")
+        try:
+            url, text = await asyncio.to_thread(webpage.fetch_text, r["url"])
+            outcome = await agent.read_web_answer(self.ctx, q, url, text)
+        except (webpage.PageError, agent.AgentUnavailable, asyncio.TimeoutError, PermissionError) as exc:
+            outcome = str(exc) or type(exc).__name__
+        except Exception as exc:  # noqa: BLE001 - a refused or failed turn waits for a retry
+            outcome = f"Could not read the page: {exc}"
+        if isinstance(outcome, dict):
+            proposal = {**outcome, "url": url, "at": now}
+            return self.store.patch_question(q["id"], proposal=proposal, resolveError="",
+                                             resolveStatus="Proposed an answer. Confirm it to score.")
+        if now >= give_up_at:
+            return self.store.patch_question(q["id"], needsAnswer=True, resolveError=outcome[:300])
+        return self.store.patch_question(q["id"], resolveError=outcome[:300], nextResolveAt=now + 3 * resolvers.HOUR)
+
+    async def confirm_proposal(self, qid: str) -> dict[str, Any]:
+        q = self.store.get_question(qid)
+        p = q.get("proposal")
+        if q["state"] != "locked" or not p:
+            raise CallItError("bad_state", "There is no proposed answer to confirm.")
+        note = f"{p['url']} (\"{p['quote'][:160]}\")"
+        out = await self.score_and_post(qid, p["value"], note, by="commissioner")
+        return self.store.patch_question(qid, proposal=None) if out["state"] == "scored" else out
+
+    async def reject_proposal(self, qid: str) -> dict[str, Any]:
+        q = self.store.get_question(qid)
+        if not q.get("proposal"):
+            raise CallItError("bad_state", "There is no proposed answer.")
+        return self.store.patch_question(qid, proposal=None, nextResolveAt=time.time() + 3 * resolvers.HOUR,
+                                         resolveStatus="Proposal rejected. Checking the page again later.")
+
     async def resolve_question(self, qid: str, now: float | None = None) -> dict[str, Any]:
         """Try the question's automatic answer once. Scores and posts when it is known."""
         now = time.time() if now is None else now
         q = self.store.get_question(qid)
         r = q.get("resolver") or {}
         give_up_at = float(r.get("resolveAt") or now) + resolvers.GIVE_UP_AFTER
+        if r.get("type") == "web":
+            return await self._propose_web_answer(q, now, give_up_at)
         try:
             outcome = await asyncio.to_thread(resolvers.resolve, q, self.fetch, now)
         except resolvers.ResolverError as exc:

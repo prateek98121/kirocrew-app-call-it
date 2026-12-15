@@ -1,8 +1,8 @@
-import { jsxs as a, Fragment as J, jsx as t } from "react/jsx-runtime";
-import { useAppApi as oe, useNotify as de } from "@kirocrew/app-sdk";
-import { PageHeader as ue, EmptyState as he, Card as D, CardTitle as _, Input as h, Btn as y, Badge as $ } from "@kirocrew/app-sdk/ui";
-import { useState as o, useCallback as W, useEffect as me, useMemo as Q } from "react";
-const pe = `
+import { jsxs as a, Fragment as ee, jsx as t } from "react/jsx-runtime";
+import { useAppApi as pe, useNotify as me } from "@kirocrew/app-sdk";
+import { PageHeader as ge, EmptyState as fe, Card as I, CardTitle as R, Input as h, Btn as k, Badge as $ } from "@kirocrew/app-sdk/ui";
+import { useState as o, useCallback as V, useEffect as ve, useMemo as Z } from "react";
+const be = `
 .ci-pad { padding: 0 24px; }
 .ci-root { display: grid; grid-template-columns: 1fr 320px; gap: 20px; padding: 0 24px 32px; min-height: 0; flex: 1; overflow: auto; }
 @media (max-width: 900px) { .ci-root { grid-template-columns: 1fr; } }
@@ -32,17 +32,19 @@ const pe = `
 .ci-link { background: none; border: none; padding: 0; font: inherit; font-size: 12.5px; color: var(--accent); cursor: pointer; }
 .ci-link:hover { text-decoration: underline; }
 .ci-danger { color: var(--danger); }
-`, ge = "/api/apps/call-it";
-function U(e) {
-  var l, d;
+.ci-proposal { border: 1px solid var(--accent); background: var(--accent-subtle); color: var(--text); border-radius: 8px; padding: 10px 12px; }
+.ci-proposal a { color: var(--accent); }
+`, we = "/api/apps/call-it";
+function J(e) {
+  var r, d;
   const n = e;
-  return ((l = n == null ? void 0 : n.body) == null ? void 0 : l.error) || ((d = n == null ? void 0 : n.data) == null ? void 0 : d.error) || (n == null ? void 0 : n.message) || "Something went wrong.";
+  return ((r = n == null ? void 0 : n.body) == null ? void 0 : r.error) || ((d = n == null ? void 0 : n.data) == null ? void 0 : d.error) || (n == null ? void 0 : n.message) || "Something went wrong.";
 }
-async function w(e, n, l, d) {
-  const u = `${ge}${l}`;
+async function f(e, n, r, d) {
+  const u = `${we}${r}`;
   return n === "get" ? e.get(u) : n === "del" ? e.del(u) : e[n](u, d ?? {});
 }
-function V(e, n) {
+function X(e, n) {
   try {
     return new Date(e * 1e3).toLocaleString(void 0, {
       timeZone: n,
@@ -57,10 +59,10 @@ function V(e, n) {
     return new Date(e * 1e3).toLocaleString();
   }
 }
-function S(e, n) {
+function x(e, n) {
   return e.kind === "number" ? String(n) : e.options[n] ?? "?";
 }
-const X = [
+const te = [
   ["rain_days", "Days with rain"],
   ["snow_days", "Days with snow"],
   ["total_rain", "Total rain"],
@@ -68,151 +70,151 @@ const X = [
   ["max_temp", "Highest temperature"],
   ["min_temp", "Lowest temperature"]
 ];
-function fe(e) {
+function ke(e) {
   var n;
   if (e.type === "weather") {
-    const l = ((n = X.find(([d]) => d === e.metric)) == null ? void 0 : n[1]) ?? e.metric;
-    return `Open-Meteo: ${l == null ? void 0 : l.toLowerCase()} in ${e.place}, ${e.start} to ${e.end}${e.yesIf != null ? `, Yes at ${e.yesIf} or more` : ""}`;
+    const r = ((n = te.find(([d]) => d === e.metric)) == null ? void 0 : n[1]) ?? e.metric;
+    return `Open-Meteo: ${r == null ? void 0 : r.toLowerCase()} in ${e.place}, ${e.start} to ${e.end}${e.yesIf != null ? `, Yes at ${e.yesIf} or more` : ""}`;
   }
-  return e.type === "github" ? e.check === "release" ? `GitHub: release of ${e.repo} tagged ${e.tagPattern}` : e.check === "pr_merged" ? `GitHub: ${e.repo}#${e.pr} merged` : `GitHub: stars on ${e.repo}${e.yesIf != null ? `, Yes at ${e.yesIf} or more` : ""}` : "Manual answer";
+  return e.type === "web" ? `Web page: ${e.url}${e.what ? `, looking for ${e.what}` : ""}. You confirm before scoring.` : e.type === "github" ? e.check === "release" ? `GitHub: release of ${e.repo} tagged ${e.tagPattern}` : e.check === "pr_merged" ? `GitHub: ${e.repo}#${e.pr} merged` : `GitHub: stars on ${e.repo}${e.yesIf != null ? `, Yes at ${e.yesIf} or more` : ""}` : "Manual answer";
 }
-function ve(e) {
-  const n = (l) => String(l).padStart(2, "0");
+function Ne(e) {
+  const n = (r) => String(r).padStart(2, "0");
   return `${e.getFullYear()}-${n(e.getMonth() + 1)}-${n(e.getDate())}T${n(e.getHours())}:${n(e.getMinutes())}`;
 }
-const be = {
+const ye = {
   draft: ["Draft", "muted"],
   posted: ["Open", "aim"],
   locking: ["Locking", "warn"],
   locked: ["Locked, needs answer", "warn"],
   scored: ["Scored", "ok"]
 };
-function Ae() {
-  const e = oe(), n = de(), [l, d] = o(null), u = W(async () => {
+function De() {
+  const e = pe(), n = me(), [r, d] = o(null), u = V(async () => {
     try {
-      d(await w(e, "get", "/state"));
+      d(await f(e, "get", "/state"));
     } catch (c) {
-      n(U(c), { type: "error" });
+      n(J(c), { type: "error" });
     }
   }, [e, n]);
-  me(() => {
+  ve(() => {
     u();
     const c = setInterval(u, 3e4);
     return () => clearInterval(c);
   }, [u]);
-  const s = W(async (c, m) => {
+  const s = V(async (c, p) => {
     try {
-      await c(), m && n(m, { type: "success" });
+      await c(), p && n(p, { type: "success" });
     } catch (N) {
-      n(U(N), { type: "error" });
+      n(J(N), { type: "error" });
     }
     await u();
-  }, [u, n]), f = Q(() => (l == null ? void 0 : l.questions.filter((c) => c.state !== "scored")) ?? [], [l]), v = Q(() => (l == null ? void 0 : l.questions.filter((c) => c.state === "scored")) ?? [], [l]);
-  return /* @__PURE__ */ a(J, { children: [
-    /* @__PURE__ */ t("style", { children: pe }),
-    /* @__PURE__ */ t(ue, { title: "Call It", subtitle: "A prediction league for your Slack channel. Points only, bragging rights included." }),
-    l ? /* @__PURE__ */ a("div", { className: "ci-root", children: [
+  }, [u, n]), v = Z(() => (r == null ? void 0 : r.questions.filter((c) => c.state !== "scored")) ?? [], [r]), b = Z(() => (r == null ? void 0 : r.questions.filter((c) => c.state === "scored")) ?? [], [r]);
+  return /* @__PURE__ */ a(ee, { children: [
+    /* @__PURE__ */ t("style", { children: be }),
+    /* @__PURE__ */ t(ge, { title: "Call It", subtitle: "A prediction league for your Slack channel. Points only, bragging rights included." }),
+    r ? /* @__PURE__ */ a("div", { className: "ci-root", children: [
       /* @__PURE__ */ a("div", { className: "ci-main", children: [
-        !l.league.channel && /* @__PURE__ */ t(
-          he,
+        !r.league.channel && /* @__PURE__ */ t(
+          fe,
           {
             icon: /* @__PURE__ */ t("span", { style: { fontSize: 32 }, children: "🔮" }),
             title: "Pick a channel to start",
             subtitle: "Set the Slack channel on the right, then ask your first question."
           }
         ),
-        l.league.channel && /* @__PURE__ */ t(ke, { api: e, run: s, tz: l.league.timezone }),
-        f.map((c) => /* @__PURE__ */ t(Z, { q: c, view: l, api: e, run: s }, c.id)),
-        v.length > 0 && /* @__PURE__ */ t("h3", { className: "ci-h3", children: "Scored" }),
-        v.map((c) => /* @__PURE__ */ t(Z, { q: c, view: l, api: e, run: s }, c.id))
+        r.league.channel && /* @__PURE__ */ t(Se, { api: e, run: s, tz: r.league.timezone }),
+        v.map((c) => /* @__PURE__ */ t(q, { q: c, view: r, api: e, run: s }, c.id)),
+        b.length > 0 && /* @__PURE__ */ t("h3", { className: "ci-h3", children: "Scored" }),
+        b.map((c) => /* @__PURE__ */ t(q, { q: c, view: r, api: e, run: s }, c.id))
       ] }),
       /* @__PURE__ */ a("aside", { className: "ci-side", children: [
-        /* @__PURE__ */ t(ye, { view: l, api: e, run: s }),
-        /* @__PURE__ */ t(we, { view: l, api: e, run: s })
+        /* @__PURE__ */ t($e, { view: r, api: e, run: s }),
+        /* @__PURE__ */ t(xe, { view: r, api: e, run: s })
       ] })
     ] }) : /* @__PURE__ */ t("p", { className: "ci-pad ci-muted", children: "Loading…" })
   ] });
 }
-function we({ view: e, api: n, run: l }) {
-  const [d, u] = o(e.league.channel), [s, f] = o(e.league.channelName), [v, c] = o(e.league.timezone), [m, N] = o(e.league.postAs), b = e.slack;
-  return /* @__PURE__ */ a(D, { children: [
-    /* @__PURE__ */ t(_, { children: "League setup" }),
+function xe({ view: e, api: n, run: r }) {
+  const [d, u] = o(e.league.channel), [s, v] = o(e.league.channelName), [b, c] = o(e.league.timezone), [p, N] = o(e.league.postAs), w = e.slack;
+  return /* @__PURE__ */ a(I, { children: [
+    /* @__PURE__ */ t(R, { children: "League setup" }),
     /* @__PURE__ */ a("div", { className: "ci-form", children: [
       /* @__PURE__ */ a("label", { className: "ci-field", children: [
         "Slack channel ID",
-        /* @__PURE__ */ t(h, { value: d, placeholder: "C0123456789", onChange: (p) => u(p.target.value.trim()) })
+        /* @__PURE__ */ t(h, { value: d, placeholder: "C0123456789", onChange: (g) => u(g.target.value.trim()) })
       ] }),
       /* @__PURE__ */ a("label", { className: "ci-field", children: [
         "Channel name (for this page)",
-        /* @__PURE__ */ t(h, { value: s, placeholder: "#fun", onChange: (p) => f(p.target.value) })
+        /* @__PURE__ */ t(h, { value: s, placeholder: "#fun", onChange: (g) => v(g.target.value) })
       ] }),
       /* @__PURE__ */ a("label", { className: "ci-field", children: [
         "Time zone",
-        /* @__PURE__ */ t(h, { value: v, onChange: (p) => c(p.target.value) })
+        /* @__PURE__ */ t(h, { value: b, onChange: (g) => c(g.target.value) })
       ] }),
       /* @__PURE__ */ a("label", { className: "ci-field", children: [
         "Post as",
-        /* @__PURE__ */ a("select", { className: "ci-select", value: m, onChange: (p) => N(p.target.value), children: [
+        /* @__PURE__ */ a("select", { className: "ci-select", value: p, onChange: (g) => N(g.target.value), children: [
           /* @__PURE__ */ t("option", { value: "auto", children: "Kiro Crew bot when it can, else me" }),
           /* @__PURE__ */ t("option", { value: "bot", children: "Kiro Crew bot only" }),
           /* @__PURE__ */ t("option", { value: "me", children: "Me (through slack-mcp)" })
         ] })
       ] }),
-      /* @__PURE__ */ t(y, { primary: !0, onClick: () => l(() => w(n, "patch", "/league", { channel: d, channelName: s, timezone: v, postAs: m }), "Saved."), children: "Save" })
+      /* @__PURE__ */ t(k, { primary: !0, onClick: () => r(() => f(n, "patch", "/league", { channel: d, channelName: s, timezone: b, postAs: p }), "Saved."), children: "Save" })
     ] }),
     /* @__PURE__ */ a("div", { className: "ci-status", children: [
       /* @__PURE__ */ a("div", { children: [
-        b.slackMcp ? /* @__PURE__ */ t($, { variant: "ok", children: "slack-mcp found" }) : /* @__PURE__ */ t($, { variant: "warn", children: "slack-mcp missing" }),
+        w.slackMcp ? /* @__PURE__ */ t($, { variant: "ok", children: "slack-mcp found" }) : /* @__PURE__ */ t($, { variant: "warn", children: "slack-mcp missing" }),
         /* @__PURE__ */ t("span", { className: "ci-muted ci-small", children: " Reads the threads." })
       ] }),
       /* @__PURE__ */ a("div", { children: [
-        b.botReady ? /* @__PURE__ */ t($, { variant: "ok", children: "Bot can post here" }) : /* @__PURE__ */ t($, { variant: "muted", children: "Bot can't post here" }),
-        /* @__PURE__ */ t("span", { className: "ci-muted ci-small", children: b.botReady ? " Posts show as the Kiro Crew bot." : b.botSeam ? " Add the channel in Settings, Messaging Channels, Slack, or posts show as you." : " This Kiro Crew has no app Slack access, so posts show as you." })
+        w.botReady ? /* @__PURE__ */ t($, { variant: "ok", children: "Bot can post here" }) : /* @__PURE__ */ t($, { variant: "muted", children: "Bot can't post here" }),
+        /* @__PURE__ */ t("span", { className: "ci-muted ci-small", children: w.botReady ? " Posts show as the Kiro Crew bot." : w.botSeam ? " Add the channel in Settings, Messaging Channels, Slack, or posts show as you." : " This Kiro Crew has no app Slack access, so posts show as you." })
       ] })
     ] })
   ] });
 }
-function Ne() {
+function Ce() {
   const e = new Date(Date.now() + 864e5);
   e.setMinutes(0, 0, 0);
-  const n = (l) => String(l).padStart(2, "0");
+  const n = (r) => String(r).padStart(2, "0");
   return `${e.getFullYear()}-${n(e.getMonth() + 1)}-${n(e.getDate())}T${n(e.getHours())}:${n(e.getMinutes())}`;
 }
-function ke({ api: e, run: n, tz: l }) {
-  const [d, u] = o(""), [s, f] = o("yesno"), [v, c] = o(""), [m, N] = o(""), [b, p] = o(Ne()), [A, T] = o(!1), [g, P] = o("manual"), [x, L] = o("Seattle"), [C, r] = o("rain_days"), [z, q] = o("us"), [R, ee] = o(""), [Y, te] = o(""), [I, B] = o(""), [H, ae] = o(""), [k, ne] = o("release"), [F, le] = o("v*"), [j, ie] = o(""), [G, re] = o(ve(new Date(Date.now() + 7 * 86400 * 1e3))), E = s === "yesno" && (g === "weather" || g === "github" && k === "stars"), se = () => g === "weather" ? { type: "weather", place: x, metric: C, units: z, start: R, end: Y, yesIf: E ? Number(I) : void 0 } : g === "github" ? {
+function Se({ api: e, run: n, tz: r }) {
+  const [d, u] = o(""), [s, v] = o("yesno"), [b, c] = o(""), [p, N] = o(""), [w, g] = o(Ce()), [A, T] = o(!1), [m, P] = o("manual"), [C, L] = o(""), [S, i] = o(""), [D, ae] = o("Seattle"), [Y, ne] = o("rain_days"), [B, le] = o("us"), [F, re] = o(""), [H, ie] = o(""), [E, j] = o(""), [W, se] = o(""), [y, oe] = o("release"), [O, ce] = o("v*"), [G, de] = o(""), [z, K] = o(Ne(new Date(Date.now() + 7 * 86400 * 1e3))), _ = s === "yesno" && (m === "weather" || m === "github" && y === "stars"), ue = () => m === "weather" ? { type: "weather", place: D, metric: Y, units: B, start: F, end: H, yesIf: _ ? Number(E) : void 0 } : m === "github" ? {
     type: "github",
-    repo: H,
-    check: k,
-    due: new Date(G).getTime() / 1e3,
-    tagPattern: k === "release" ? F : void 0,
-    pr: k === "pr_merged" ? Number(j) : void 0,
-    yesIf: E ? Number(I) : void 0
-  } : { type: "manual" }, K = async (i) => {
+    repo: W,
+    check: y,
+    due: new Date(z).getTime() / 1e3,
+    tagPattern: y === "release" ? O : void 0,
+    pr: y === "pr_merged" ? Number(G) : void 0,
+    yesIf: _ ? Number(E) : void 0
+  } : m === "web" ? { type: "web", url: C, what: S, due: new Date(z).getTime() / 1e3 } : { type: "manual" }, Q = async (l) => {
     T(!0);
-    const M = new Date(b).getTime() / 1e3;
+    const M = new Date(w).getTime() / 1e3;
     await n(async () => {
-      const O = await w(e, "post", "/questions", {
+      const U = await f(e, "post", "/questions", {
         text: d,
         kind: s,
         lockAt: M,
-        post: i,
-        resolver: se(),
-        options: s === "pick" ? v.split(`
-`).map((ce) => ce.trim()).filter(Boolean) : void 0,
-        tolerance: s === "number" ? Number(m) : void 0
+        post: l,
+        resolver: ue(),
+        options: s === "pick" ? b.split(`
+`).map((he) => he.trim()).filter(Boolean) : void 0,
+        tolerance: s === "number" ? Number(p) : void 0
       });
-      if (i && O.question.postError) throw new Error(`Saved as a draft. Posting failed: ${O.question.postError}`);
-      u(""), c(""), N(""), B("");
-    }, i ? "Posted to Slack." : "Saved as a draft."), T(!1);
+      if (l && U.question.postError) throw new Error(`Saved as a draft. Posting failed: ${U.question.postError}`);
+      u(""), c(""), N(""), j("");
+    }, l ? "Posted to Slack." : "Saved as a draft."), T(!1);
   };
-  return /* @__PURE__ */ a(D, { children: [
-    /* @__PURE__ */ t(_, { children: "New question" }),
+  return /* @__PURE__ */ a(I, { children: [
+    /* @__PURE__ */ t(R, { children: "New question" }),
     /* @__PURE__ */ a("div", { className: "ci-form", children: [
-      /* @__PURE__ */ t(h, { value: d, placeholder: "Will it snow in Seattle before New Year's?", onChange: (i) => u(i.target.value) }),
+      /* @__PURE__ */ t(h, { value: d, placeholder: "Will it snow in Seattle before New Year's?", onChange: (l) => u(l.target.value) }),
       /* @__PURE__ */ a("div", { className: "ci-grid", children: [
         /* @__PURE__ */ a("label", { className: "ci-field", children: [
           "Type",
-          /* @__PURE__ */ a("select", { className: "ci-select", value: s, onChange: (i) => f(i.target.value), children: [
+          /* @__PURE__ */ a("select", { className: "ci-select", value: s, onChange: (l) => v(l.target.value), children: [
             /* @__PURE__ */ t("option", { value: "yesno", children: "Yes / no" }),
             /* @__PURE__ */ t("option", { value: "pick", children: "Pick one" }),
             /* @__PURE__ */ t("option", { value: "number", children: "Number" })
@@ -220,11 +222,11 @@ function ke({ api: e, run: n, tz: l }) {
         ] }),
         /* @__PURE__ */ a("label", { className: "ci-field", children: [
           "Predictions lock (your local time)",
-          /* @__PURE__ */ t(h, { type: "datetime-local", value: b, onChange: (i) => p(i.target.value) })
+          /* @__PURE__ */ t(h, { type: "datetime-local", value: w, onChange: (l) => g(l.target.value) })
         ] }),
         s === "number" && /* @__PURE__ */ a("label", { className: "ci-field", children: [
           "Tolerance (how far off still scores)",
-          /* @__PURE__ */ t(h, { type: "number", min: "0", value: m, placeholder: "5", onChange: (i) => N(i.target.value) })
+          /* @__PURE__ */ t(h, { type: "number", min: "0", value: p, placeholder: "5", onChange: (l) => N(l.target.value) })
         ] })
       ] }),
       s === "pick" && /* @__PURE__ */ a("label", { className: "ci-field", children: [
@@ -234,95 +236,110 @@ function ke({ api: e, run: n, tz: l }) {
           {
             className: "ci-textarea",
             rows: 4,
-            value: v,
+            value: b,
             placeholder: `Team Red
 Team Blue`,
-            onChange: (i) => c(i.target.value)
+            onChange: (l) => c(l.target.value)
           }
         )
       ] }),
       /* @__PURE__ */ t("div", { className: "ci-grid", children: /* @__PURE__ */ a("label", { className: "ci-field", children: [
         "Answer source",
-        /* @__PURE__ */ a("select", { className: "ci-select", value: g, onChange: (i) => P(i.target.value), children: [
+        /* @__PURE__ */ a("select", { className: "ci-select", value: m, onChange: (l) => P(l.target.value), children: [
           /* @__PURE__ */ t("option", { value: "manual", children: "I'll enter the answer" }),
           /* @__PURE__ */ t("option", { value: "weather", disabled: s === "pick", children: "Weather (Open-Meteo)" }),
-          /* @__PURE__ */ t("option", { value: "github", disabled: s === "pick", children: "GitHub" })
+          /* @__PURE__ */ t("option", { value: "github", disabled: s === "pick", children: "GitHub" }),
+          /* @__PURE__ */ t("option", { value: "web", children: "A web page (you confirm)" })
         ] })
       ] }) }),
-      g === "weather" && /* @__PURE__ */ a("div", { className: "ci-grid", children: [
+      m === "weather" && /* @__PURE__ */ a("div", { className: "ci-grid", children: [
         /* @__PURE__ */ a("label", { className: "ci-field", children: [
           "Place",
-          /* @__PURE__ */ t(h, { value: x, onChange: (i) => L(i.target.value) })
+          /* @__PURE__ */ t(h, { value: D, onChange: (l) => ae(l.target.value) })
         ] }),
         /* @__PURE__ */ a("label", { className: "ci-field", children: [
           "Measure",
-          /* @__PURE__ */ t("select", { className: "ci-select", value: C, onChange: (i) => r(i.target.value), children: X.map(([i, M]) => /* @__PURE__ */ t("option", { value: i, children: M }, i)) })
+          /* @__PURE__ */ t("select", { className: "ci-select", value: Y, onChange: (l) => ne(l.target.value), children: te.map(([l, M]) => /* @__PURE__ */ t("option", { value: l, children: M }, l)) })
         ] }),
         /* @__PURE__ */ a("label", { className: "ci-field", children: [
           "Units",
-          /* @__PURE__ */ a("select", { className: "ci-select", value: z, onChange: (i) => q(i.target.value), children: [
+          /* @__PURE__ */ a("select", { className: "ci-select", value: B, onChange: (l) => le(l.target.value), children: [
             /* @__PURE__ */ t("option", { value: "us", children: "°F and inches" }),
             /* @__PURE__ */ t("option", { value: "metric", children: "°C, mm and cm" })
           ] })
         ] }),
         /* @__PURE__ */ a("label", { className: "ci-field", children: [
           "From",
-          /* @__PURE__ */ t(h, { type: "date", value: R, onChange: (i) => ee(i.target.value) })
+          /* @__PURE__ */ t(h, { type: "date", value: F, onChange: (l) => re(l.target.value) })
         ] }),
         /* @__PURE__ */ a("label", { className: "ci-field", children: [
           "To",
-          /* @__PURE__ */ t(h, { type: "date", value: Y, onChange: (i) => te(i.target.value) })
+          /* @__PURE__ */ t(h, { type: "date", value: H, onChange: (l) => ie(l.target.value) })
         ] })
       ] }),
-      g === "github" && /* @__PURE__ */ a("div", { className: "ci-grid", children: [
+      m === "github" && /* @__PURE__ */ a("div", { className: "ci-grid", children: [
         /* @__PURE__ */ a("label", { className: "ci-field", children: [
           "Repository",
-          /* @__PURE__ */ t(h, { value: H, placeholder: "owner/name", onChange: (i) => ae(i.target.value.trim()) })
+          /* @__PURE__ */ t(h, { value: W, placeholder: "owner/name", onChange: (l) => se(l.target.value.trim()) })
         ] }),
         /* @__PURE__ */ a("label", { className: "ci-field", children: [
           "Check",
-          /* @__PURE__ */ a("select", { className: "ci-select", value: k, onChange: (i) => ne(i.target.value), children: [
+          /* @__PURE__ */ a("select", { className: "ci-select", value: y, onChange: (l) => oe(l.target.value), children: [
             /* @__PURE__ */ t("option", { value: "release", children: "A release ships by the deadline" }),
             /* @__PURE__ */ t("option", { value: "pr_merged", children: "A pull request merges by the deadline" }),
             /* @__PURE__ */ t("option", { value: "stars", children: "Star count on a date" })
           ] })
         ] }),
-        k === "release" && /* @__PURE__ */ a("label", { className: "ci-field", children: [
+        y === "release" && /* @__PURE__ */ a("label", { className: "ci-field", children: [
           "Tag pattern",
-          /* @__PURE__ */ t(h, { value: F, placeholder: "v2.*", onChange: (i) => le(i.target.value) })
+          /* @__PURE__ */ t(h, { value: O, placeholder: "v2.*", onChange: (l) => ce(l.target.value) })
         ] }),
-        k === "pr_merged" && /* @__PURE__ */ a("label", { className: "ci-field", children: [
+        y === "pr_merged" && /* @__PURE__ */ a("label", { className: "ci-field", children: [
           "Pull request number",
-          /* @__PURE__ */ t(h, { type: "number", value: j, onChange: (i) => ie(i.target.value) })
+          /* @__PURE__ */ t(h, { type: "number", value: G, onChange: (l) => de(l.target.value) })
         ] }),
         /* @__PURE__ */ a("label", { className: "ci-field", children: [
-          k === "stars" ? "Count stars at" : "Deadline",
-          /* @__PURE__ */ t(h, { type: "datetime-local", value: G, onChange: (i) => re(i.target.value) })
+          y === "stars" ? "Count stars at" : "Deadline",
+          /* @__PURE__ */ t(h, { type: "datetime-local", value: z, onChange: (l) => K(l.target.value) })
         ] })
       ] }),
-      E && /* @__PURE__ */ a("label", { className: "ci-field", children: [
-        "The answer is Yes when the value is at least",
-        /* @__PURE__ */ t(h, { type: "number", value: I, placeholder: "1", onChange: (i) => B(i.target.value) })
+      m === "web" && /* @__PURE__ */ a("div", { className: "ci-grid", children: [
+        /* @__PURE__ */ a("label", { className: "ci-field", children: [
+          "Page link",
+          /* @__PURE__ */ t(h, { value: C, placeholder: "https://...", onChange: (l) => L(l.target.value.trim()) })
+        ] }),
+        /* @__PURE__ */ a("label", { className: "ci-field", children: [
+          "What to look for",
+          /* @__PURE__ */ t(h, { value: S, placeholder: "Final score of the Seahawks", onChange: (l) => i(l.target.value) })
+        ] }),
+        /* @__PURE__ */ a("label", { className: "ci-field", children: [
+          "Check the page at",
+          /* @__PURE__ */ t(h, { type: "datetime-local", value: z, onChange: (l) => K(l.target.value) })
+        ] })
       ] }),
-      g !== "manual" && /* @__PURE__ */ t("p", { className: "ci-muted ci-small", children: "Predictions must lock before the date range starts or the deadline. Public GitHub repositories only." }),
+      _ && /* @__PURE__ */ a("label", { className: "ci-field", children: [
+        "The answer is Yes when the value is at least",
+        /* @__PURE__ */ t(h, { type: "number", value: E, placeholder: "1", onChange: (l) => j(l.target.value) })
+      ] }),
+      m !== "manual" && /* @__PURE__ */ t("p", { className: "ci-muted ci-small", children: "Predictions must lock before the date range starts or the deadline. Public GitHub repositories only." }),
       /* @__PURE__ */ a("p", { className: "ci-muted ci-small", children: [
         "Slack posts show the lock time in ",
-        l,
+        r,
         ". Questions about money or about people are refused."
       ] }),
       /* @__PURE__ */ a("div", { className: "ci-row", children: [
-        /* @__PURE__ */ t(y, { primary: !0, busy: A, disabled: !d.trim(), onClick: () => K(!0), children: "Create and post" }),
-        /* @__PURE__ */ t(y, { busy: A, disabled: !d.trim(), onClick: () => K(!1), children: "Save draft" })
+        /* @__PURE__ */ t(k, { primary: !0, busy: A, disabled: !d.trim(), onClick: () => Q(!0), children: "Create and post" }),
+        /* @__PURE__ */ t(k, { busy: A, disabled: !d.trim(), onClick: () => Q(!1), children: "Save draft" })
       ] })
     ] })
   ] });
 }
-function Z({ q: e, view: n, api: l, run: d }) {
-  var g, P, x, L, C;
-  const [u, s] = o(e.answer === null ? "" : String(e.answer)), [f, v] = o(e.answerNote), [c, m] = o(!1), [N, b] = be[e.state], p = n.league.timezone, A = () => {
-    window.confirm("Delete this question? Its points come off the standings.") && d(() => w(l, "del", `/questions/${e.id}`), "Deleted.");
-  }, T = () => d(() => w(l, "post", `/questions/${e.id}/answer`, { answer: Number(u), note: f }), "Scored.").then(() => m(!1));
-  return /* @__PURE__ */ a(D, { children: [
+function q({ q: e, view: n, api: r, run: d }) {
+  var m, P, C, L, S;
+  const [u, s] = o(e.answer === null ? "" : String(e.answer)), [v, b] = o(e.answerNote), [c, p] = o(!1), [N, w] = ye[e.state], g = n.league.timezone, A = () => {
+    window.confirm("Delete this question? Its points come off the standings.") && d(() => f(r, "del", `/questions/${e.id}`), "Deleted.");
+  }, T = () => d(() => f(r, "post", `/questions/${e.id}/answer`, { answer: Number(u), note: v }), "Scored.").then(() => p(!1));
+  return /* @__PURE__ */ a(I, { children: [
     /* @__PURE__ */ a("div", { className: "ci-qhead", children: [
       /* @__PURE__ */ a("div", { children: [
         /* @__PURE__ */ t("div", { className: "ci-qtext", children: e.text }),
@@ -330,23 +347,44 @@ function Z({ q: e, view: n, api: l, run: d }) {
           e.kind === "number" ? `Number, tolerance ${e.tolerance}` : e.options.join(" · "),
           " · ",
           "locks ",
-          V(e.lockAt, p),
+          X(e.lockAt, g),
           e.postedAs ? ` · posted as ${e.postedAs === "bot" ? "bot" : "you"}` : ""
         ] })
       ] }),
-      /* @__PURE__ */ t($, { variant: b, children: N })
+      /* @__PURE__ */ t($, { variant: w, children: N })
     ] }),
-    ((g = e.resolver) == null ? void 0 : g.type) !== "manual" && /* @__PURE__ */ t("div", { className: "ci-muted ci-small ci-top", children: fe(e.resolver) }),
+    ((m = e.resolver) == null ? void 0 : m.type) !== "manual" && /* @__PURE__ */ t("div", { className: "ci-muted ci-small ci-top", children: ke(e.resolver) }),
     e.postError && /* @__PURE__ */ a("p", { className: "ci-error", children: [
       "Slack post failed: ",
       e.postError
     ] }),
-    e.state === "locked" && ((P = e.resolver) == null ? void 0 : P.type) !== "manual" && !e.needsAnswer && /* @__PURE__ */ a("div", { className: "ci-row ci-top ci-small", children: [
+    e.state === "locked" && ((P = e.resolver) == null ? void 0 : P.type) !== "manual" && !e.needsAnswer && !e.proposal && /* @__PURE__ */ a("div", { className: "ci-row ci-top ci-small", children: [
       /* @__PURE__ */ a("span", { className: "ci-muted", children: [
         e.resolveError ? `Last check failed: ${e.resolveError}` : e.resolveStatus || "Waiting for the answer.",
-        e.nextResolveAt ? ` Next check ${V(e.nextResolveAt, p)}.` : ""
+        e.nextResolveAt ? ` Next check ${X(e.nextResolveAt, g)}.` : ""
       ] }),
-      /* @__PURE__ */ t("button", { className: "ci-link", onClick: () => d(() => w(l, "post", `/questions/${e.id}/resolve`), "Checked."), children: "Check now" })
+      /* @__PURE__ */ t("button", { className: "ci-link", onClick: () => d(() => f(r, "post", `/questions/${e.id}/resolve`), "Checked."), children: "Check now" })
+    ] }),
+    e.state === "locked" && e.proposal && /* @__PURE__ */ a("div", { className: "ci-proposal ci-top", children: [
+      /* @__PURE__ */ a("div", { children: [
+        /* @__PURE__ */ t("strong", { children: "Proposed answer:" }),
+        " ",
+        x(e, e.proposal.value)
+      ] }),
+      /* @__PURE__ */ a("div", { className: "ci-small", children: [
+        "“",
+        e.proposal.quote,
+        "”"
+      ] }),
+      /* @__PURE__ */ a("div", { className: "ci-small", children: [
+        /* @__PURE__ */ t("a", { href: e.proposal.url, target: "_blank", rel: "noreferrer noopener", children: "Open the page" }),
+        " to check it."
+      ] }),
+      /* @__PURE__ */ a("div", { className: "ci-row ci-top", children: [
+        /* @__PURE__ */ t(k, { primary: !0, onClick: () => d(() => f(r, "post", `/questions/${e.id}/confirm`), "Confirmed and scored."), children: "Confirm and score" }),
+        /* @__PURE__ */ t(k, { onClick: () => d(() => f(r, "post", `/questions/${e.id}/reject`), "Rejected. Checking again later."), children: "Not right" }),
+        /* @__PURE__ */ t("button", { className: "ci-link", onClick: () => p(!0), children: "Enter it by hand" })
+      ] })
     ] }),
     e.needsAnswer && /* @__PURE__ */ a("p", { className: "ci-error", children: [
       "The automatic answer never arrived",
@@ -364,77 +402,77 @@ function Z({ q: e, view: n, api: l, run: d }) {
       e.entries.length,
       " ",
       e.entries.length === 1 ? "call" : "calls",
-      e.unreadable.length > 0 && ` · couldn't read ${e.unreadable.map((r) => r.name).join(", ")}`,
+      e.unreadable.length > 0 && ` · couldn't read ${e.unreadable.map((i) => i.name).join(", ")}`,
       e.late > 0 && ` · ${e.late} late or edited`
     ] }),
-    e.state === "locked" && e.entries.length > 0 && /* @__PURE__ */ t("ul", { className: "ci-entries", children: e.entries.map((r) => /* @__PURE__ */ a("li", { children: [
-      r.name,
+    e.state === "locked" && e.entries.length > 0 && /* @__PURE__ */ t("ul", { className: "ci-entries", children: e.entries.map((i) => /* @__PURE__ */ a("li", { children: [
+      i.name,
       ": ",
-      S(e, r.value),
-      r.multiplier > 1 ? ` (${r.multiplier}x)` : ""
-    ] }, r.user_id)) }),
-    e.state === "scored" && !c && /* @__PURE__ */ a(J, { children: [
+      x(e, i.value),
+      i.multiplier > 1 ? ` (${i.multiplier}x)` : ""
+    ] }, i.user_id)) }),
+    e.state === "scored" && !c && /* @__PURE__ */ a(ee, { children: [
       /* @__PURE__ */ a("div", { className: "ci-top", children: [
         /* @__PURE__ */ t("strong", { children: "Answer:" }),
         " ",
-        e.answer !== null && S(e, e.answer),
+        e.answer !== null && x(e, e.answer),
         e.answerNote && /* @__PURE__ */ a("span", { className: "ci-muted", children: [
           " · ",
           e.answerNote
         ] })
       ] }),
-      ((x = e.answerLog) == null ? void 0 : x.length) > 1 && /* @__PURE__ */ a("div", { className: "ci-muted ci-small", children: [
+      ((C = e.answerLog) == null ? void 0 : C.length) > 1 && /* @__PURE__ */ a("div", { className: "ci-muted ci-small", children: [
         "Answer changed ",
         e.answerLog.length - 1,
         " ",
         e.answerLog.length === 2 ? "time" : "times",
         ":",
         " ",
-        e.answerLog.slice(1).map((r) => `${r.previous !== null ? S(e, r.previous) : "?"} to ${S(e, r.answer)} by ${r.by === "auto" ? "auto" : "you"}`).join("; ")
+        e.answerLog.slice(1).map((i) => `${i.previous !== null ? x(e, i.previous) : "?"} to ${x(e, i.answer)} by ${i.by === "auto" ? "auto" : "you"}`).join("; ")
       ] }),
-      /* @__PURE__ */ t("table", { className: "ci-table", children: /* @__PURE__ */ t("tbody", { children: e.results.map((r) => /* @__PURE__ */ a("tr", { children: [
-        /* @__PURE__ */ t("td", { children: r.name }),
+      /* @__PURE__ */ t("table", { className: "ci-table", children: /* @__PURE__ */ t("tbody", { children: e.results.map((i) => /* @__PURE__ */ a("tr", { children: [
+        /* @__PURE__ */ t("td", { children: i.name }),
         /* @__PURE__ */ a("td", { children: [
-          S(e, r.value),
-          r.multiplier > 1 ? ` ${r.multiplier}x` : ""
+          x(e, i.value),
+          i.multiplier > 1 ? ` ${i.multiplier}x` : ""
         ] }),
-        /* @__PURE__ */ a("td", { className: r.points < 0 ? "ci-neg" : "", children: [
-          r.points > 0 ? "+" : "",
-          r.points
+        /* @__PURE__ */ a("td", { className: i.points < 0 ? "ci-neg" : "", children: [
+          i.points > 0 ? "+" : "",
+          i.points
         ] })
-      ] }, r.user_id)) }) })
+      ] }, i.user_id)) }) })
     ] }),
     (e.state === "locked" && (((L = e.resolver) == null ? void 0 : L.type) === "manual" || e.needsAnswer) || c) && /* @__PURE__ */ a("div", { className: "ci-row ci-wrap ci-top", children: [
-      e.kind === "number" ? /* @__PURE__ */ t(h, { type: "number", value: u, placeholder: "The real answer", onChange: (r) => s(r.target.value) }) : /* @__PURE__ */ a("select", { className: "ci-select", value: u, onChange: (r) => s(r.target.value), children: [
+      e.kind === "number" ? /* @__PURE__ */ t(h, { type: "number", value: u, placeholder: "The real answer", onChange: (i) => s(i.target.value) }) : /* @__PURE__ */ a("select", { className: "ci-select", value: u, onChange: (i) => s(i.target.value), children: [
         /* @__PURE__ */ t("option", { value: "", children: "Correct option…" }),
-        e.options.map((r, z) => /* @__PURE__ */ t("option", { value: z, children: r }, r))
+        e.options.map((i, D) => /* @__PURE__ */ t("option", { value: D, children: i }, i))
       ] }),
-      /* @__PURE__ */ t(h, { value: f, placeholder: "Source, e.g. a link", onChange: (r) => v(r.target.value) }),
-      /* @__PURE__ */ t(y, { primary: !0, disabled: u === "", onClick: T, children: c ? "Re-score and post" : "Score and post" }),
-      c && /* @__PURE__ */ t(y, { onClick: () => m(!1), children: "Cancel" })
+      /* @__PURE__ */ t(h, { value: v, placeholder: "Source, e.g. a link", onChange: (i) => b(i.target.value) }),
+      /* @__PURE__ */ t(k, { primary: !0, disabled: u === "", onClick: T, children: c ? "Re-score and post" : "Score and post" }),
+      c && /* @__PURE__ */ t(k, { onClick: () => p(!1), children: "Cancel" })
     ] }),
     /* @__PURE__ */ a("div", { className: "ci-row ci-top", children: [
-      e.state === "draft" && /* @__PURE__ */ t(y, { primary: !0, onClick: () => d(() => w(l, "post", `/questions/${e.id}/post`), "Posted to Slack."), children: "Post to Slack" }),
-      e.state === "posted" && /* @__PURE__ */ t(y, { onClick: () => d(() => w(l, "post", `/questions/${e.id}/lock`), "Locked."), children: "Lock now" }),
-      e.state === "scored" && !c && /* @__PURE__ */ t("button", { className: "ci-link", onClick: () => m(!0), children: "Correct the answer" }),
-      e.state === "locked" && ((C = e.resolver) == null ? void 0 : C.type) !== "manual" && !e.needsAnswer && !c && /* @__PURE__ */ t("button", { className: "ci-link", onClick: () => m(!0), children: "Enter the answer by hand" }),
+      e.state === "draft" && /* @__PURE__ */ t(k, { primary: !0, onClick: () => d(() => f(r, "post", `/questions/${e.id}/post`), "Posted to Slack."), children: "Post to Slack" }),
+      e.state === "posted" && /* @__PURE__ */ t(k, { onClick: () => d(() => f(r, "post", `/questions/${e.id}/lock`), "Locked."), children: "Lock now" }),
+      e.state === "scored" && !c && /* @__PURE__ */ t("button", { className: "ci-link", onClick: () => p(!0), children: "Correct the answer" }),
+      e.state === "locked" && ((S = e.resolver) == null ? void 0 : S.type) !== "manual" && !e.needsAnswer && !c && /* @__PURE__ */ t("button", { className: "ci-link", onClick: () => p(!0), children: "Enter the answer by hand" }),
       /* @__PURE__ */ t("button", { className: "ci-link ci-danger", onClick: A, children: "Delete" })
     ] })
   ] });
 }
-function ye({ view: e, api: n, run: l }) {
+function $e({ view: e, api: n, run: r }) {
   var u;
   const d = () => {
     const s = window.prompt("Name the new season. Current standings are kept with the old season.", "Season 2");
-    s && l(() => w(n, "post", "/seasons", { name: s }), `Started ${s}.`);
+    s && r(() => f(n, "post", "/seasons", { name: s }), `Started ${s}.`);
   };
-  return /* @__PURE__ */ a(D, { children: [
-    /* @__PURE__ */ a(_, { children: [
+  return /* @__PURE__ */ a(I, { children: [
+    /* @__PURE__ */ a(R, { children: [
       ((u = e.season) == null ? void 0 : u.name) ?? "Season",
       " standings"
     ] }),
-    e.standings.length === 0 ? /* @__PURE__ */ t("p", { className: "ci-muted ci-small", children: "No scored questions yet." }) : /* @__PURE__ */ t("table", { className: "ci-table", children: /* @__PURE__ */ t("tbody", { children: e.standings.map((s, f) => /* @__PURE__ */ a("tr", { children: [
-      /* @__PURE__ */ t("td", { children: f + 1 }),
+    e.standings.length === 0 ? /* @__PURE__ */ t("p", { className: "ci-muted ci-small", children: "No scored questions yet." }) : /* @__PURE__ */ t("table", { className: "ci-table", children: /* @__PURE__ */ t("tbody", { children: e.standings.map((s, v) => /* @__PURE__ */ a("tr", { children: [
+      /* @__PURE__ */ t("td", { children: v + 1 }),
       /* @__PURE__ */ t("td", { children: s.name }),
       /* @__PURE__ */ t("td", { children: s.points }),
       /* @__PURE__ */ a("td", { className: "ci-muted ci-small", children: [
@@ -446,5 +484,5 @@ function ye({ view: e, api: n, run: l }) {
   ] });
 }
 export {
-  Ae as default
+  De as default
 };

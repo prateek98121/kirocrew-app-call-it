@@ -15,10 +15,11 @@ type Question = {
   lockAttempts: number; lockError: string; postError: string; answer: number | null; answerNote: string
   results: Result[]; resultsPosted: boolean
   resolver: Resolver; nextResolveAt: number | null; resolveError: string; resolveStatus?: string
+  proposal?: { value: number; quote: string; url: string; at: number } | null; commentary?: string
   needsAnswer: boolean; answerLog: { at: number; by: string; answer: number; previous: number | null; note: string }[]
 }
 type Resolver = {
-  type: 'manual' | 'weather' | 'github'; metric?: string; place?: string; start?: string; end?: string
+  type: 'manual' | 'weather' | 'github' | 'web'; url?: string; what?: string; metric?: string; place?: string; start?: string; end?: string
   units?: string; yesIf?: number | null; repo?: string; check?: string; tagPattern?: string; pr?: number
   due?: number; resolveAt?: number
 }
@@ -66,6 +67,7 @@ function describeResolver(r: Resolver): string {
     const label = METRICS.find(([k]) => k === r.metric)?.[1] ?? r.metric
     return `Open-Meteo: ${label?.toLowerCase()} in ${r.place}, ${r.start} to ${r.end}${r.yesIf != null ? `, Yes at ${r.yesIf} or more` : ''}`
   }
+  if (r.type === 'web') return `Web page: ${r.url}${r.what ? `, looking for ${r.what}` : ''}. You confirm before scoring.`
   if (r.type === 'github') {
     if (r.check === 'release') return `GitHub: release of ${r.repo} tagged ${r.tagPattern}`
     if (r.check === 'pr_merged') return `GitHub: ${r.repo}#${r.pr} merged`
@@ -211,7 +213,9 @@ function NewQuestion({ api, run, tz }: { api: Api; run: RunFn; tz: string }) {
   const [tolerance, setTolerance] = useState('')
   const [lock, setLock] = useState(defaultLock())
   const [busy, setBusy] = useState(false)
-  const [source, setSource] = useState<'manual' | 'weather' | 'github'>('manual')
+  const [source, setSource] = useState<'manual' | 'weather' | 'github' | 'web'>('manual')
+  const [url, setUrl] = useState('')
+  const [what, setWhat] = useState('')
   const [place, setPlace] = useState('Seattle')
   const [metric, setMetric] = useState('rain_days')
   const [units, setUnits] = useState('us')
@@ -235,6 +239,7 @@ function NewQuestion({ api, run, tz }: { api: Api; run: RunFn; tz: string }) {
         yesIf: needsYesIf ? Number(yesIf) : undefined,
       }
     }
+    if (source === 'web') return { type: 'web', url, what, due: new Date(due).getTime() / 1000 }
     return { type: 'manual' }
   }
 
@@ -287,6 +292,7 @@ function NewQuestion({ api, run, tz }: { api: Api; run: RunFn; tz: string }) {
               <option value="manual">I'll enter the answer</option>
               <option value="weather" disabled={kind === 'pick'}>Weather (Open-Meteo)</option>
               <option value="github" disabled={kind === 'pick'}>GitHub</option>
+              <option value="web">A web page (you confirm)</option>
             </select>
           </label>
         </div>
@@ -320,6 +326,15 @@ function NewQuestion({ api, run, tz }: { api: Api; run: RunFn; tz: string }) {
             {check === 'release' && <label className="ci-field">Tag pattern<Input value={tagPattern} placeholder="v2.*" onChange={(e) => setTagPattern(e.target.value)} /></label>}
             {check === 'pr_merged' && <label className="ci-field">Pull request number<Input type="number" value={pr} onChange={(e) => setPr(e.target.value)} /></label>}
             <label className="ci-field">{check === 'stars' ? 'Count stars at' : 'Deadline'}
+              <Input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
+            </label>
+          </div>
+        )}
+        {source === 'web' && (
+          <div className="ci-grid">
+            <label className="ci-field">Page link<Input value={url} placeholder="https://..." onChange={(e) => setUrl(e.target.value.trim())} /></label>
+            <label className="ci-field">What to look for<Input value={what} placeholder="Final score of the Seahawks" onChange={(e) => setWhat(e.target.value)} /></label>
+            <label className="ci-field">Check the page at
               <Input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
             </label>
           </div>
@@ -371,13 +386,25 @@ function QuestionCard({ q, view, api, run }: { q: Question; view: View; api: Api
 
       {q.resolver?.type !== 'manual' && <div className="ci-muted ci-small ci-top">{describeResolver(q.resolver)}</div>}
       {q.postError && <p className="ci-error">Slack post failed: {q.postError}</p>}
-      {q.state === 'locked' && q.resolver?.type !== 'manual' && !q.needsAnswer && (
+      {q.state === 'locked' && q.resolver?.type !== 'manual' && !q.needsAnswer && !q.proposal && (
         <div className="ci-row ci-top ci-small">
           <span className="ci-muted">
             {q.resolveError ? `Last check failed: ${q.resolveError}` : q.resolveStatus || 'Waiting for the answer.'}
             {q.nextResolveAt ? ` Next check ${fmtWhen(q.nextResolveAt, tz)}.` : ''}
           </span>
           <button className="ci-link" onClick={() => run(() => call(api, 'post', `/questions/${q.id}/resolve`), 'Checked.')}>Check now</button>
+        </div>
+      )}
+      {q.state === 'locked' && q.proposal && (
+        <div className="ci-proposal ci-top">
+          <div><strong>Proposed answer:</strong> {fmtValue(q, q.proposal.value)}</div>
+          <div className="ci-small">“{q.proposal.quote}”</div>
+          <div className="ci-small"><a href={q.proposal.url} target="_blank" rel="noreferrer noopener">Open the page</a> to check it.</div>
+          <div className="ci-row ci-top">
+            <Btn primary onClick={() => run(() => call(api, 'post', `/questions/${q.id}/confirm`), 'Confirmed and scored.')}>Confirm and score</Btn>
+            <Btn onClick={() => run(() => call(api, 'post', `/questions/${q.id}/reject`), 'Rejected. Checking again later.')}>Not right</Btn>
+            <button className="ci-link" onClick={() => setFixing(true)}>Enter it by hand</button>
+          </div>
         </div>
       )}
       {q.needsAnswer && <p className="ci-error">The automatic answer never arrived{q.resolveError ? ` (${q.resolveError})` : ''}. Enter it below.</p>}
