@@ -18,7 +18,7 @@ from typing import Any
 from . import parser, posts, resolvers, slack_mcp
 from .store import CallItError, Store
 
-log = logging.getLogger("call-it")
+log = logging.getLogger("kiro_crew.apps.call_it")
 TICK_SECONDS = 60
 _TS = re.compile(r'"(?:ts|messageTs|timestamp)"\s*:\s*"(\d{9,11}\.\d{3,6})"')
 _TS_ATTR = re.compile(r'\bts="(\d{9,11}\.\d{3,6})"')
@@ -51,6 +51,7 @@ class Engine:
         self.store = store
         self._task: asyncio.Task | None = None
         self._busy = asyncio.Lock()
+        self.last_tick: float | None = None
 
     # ------------------------------------------------------------ posting
     async def _bot_ready(self, channel: str) -> bool:
@@ -195,13 +196,24 @@ class Engine:
                 self.store.patch_question(q["id"], state="posted")
 
     async def _loop(self) -> None:
+        log.info("call-it: background loop started")
         self._recover()
-        while True:
-            try:
-                await self.tick()
-            except Exception:  # noqa: BLE001 - keep the loop alive
-                log.exception("call-it: tick failed")
-            await asyncio.sleep(TICK_SECONDS)
+        try:
+            while True:
+                try:
+                    await self.tick()
+                    self.last_tick = time.time()
+                except Exception:  # noqa: BLE001 - keep the loop alive
+                    log.exception("call-it: tick failed")
+                await asyncio.sleep(TICK_SECONDS)
+        finally:
+            log.info("call-it: background loop stopped")
+
+    def ensure_running(self) -> None:
+        """Restart the loop if it is not running, for example after a reload stopped it."""
+        if self._task is not None and self._task.done():
+            log.warning("call-it: background loop was not running; restarting it")
+        self.start()
 
     def start(self) -> None:
         if self._task is None or self._task.done():

@@ -82,9 +82,12 @@ def _handler(fn: Op, *, write: str | None = None) -> Handler:
             denied = await _owner_denied(request, ctx, write)
             if denied is not None:
                 return denied
+        engine = _engine(ctx)
+        engine.ctx = ctx
+        engine.ensure_running()
         try:
             body = await _body(request) if request.method in ("POST", "PATCH", "PUT") else {}
-            result = await fn(request, _engine(ctx), body)
+            result = await fn(request, engine, body)
         except CallItError as exc:
             return _error(exc)
         return web.json_response({"ok": True, **(result or {})})
@@ -105,6 +108,8 @@ async def _state(request: web.Request, engine: Engine, body: dict[str, Any]) -> 
         "slackMcp": slack_mcp.resolve_launcher() is not None,
     }
     view["now"] = time.time()
+    view["lastTick"] = engine.last_tick
+    view["loopRunning"] = engine._task is not None and not engine._task.done()
     return view
 
 
