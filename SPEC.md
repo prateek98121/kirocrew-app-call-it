@@ -75,7 +75,7 @@ If reading fails, the question goes back to `posted` and retries on the next tic
 | Resolver | Settings | Source | When it runs | Scoring |
 |---|---|---|---|---|
 | Weather | Place (geocoded on create), metric (snow days, rain days, max temp, total snowfall), threshold, date range | Open-Meteo historical API, free with no key | Daily after the range ends, until the data covers the whole range (it lags a few days) | Automatic |
-| GitHub | Repo plus one check: release matching a tag pattern before a date, PR merged before a date, or star count on a date | `ctx.github_cli`, limited to the read-only `gh api` commands the manifest lists | On the resolve date. Star counts are sampled on that date. | Automatic |
+| GitHub | Repo plus one check: release matching a tag pattern before a date, PR merged before a date, or star count on a date | The public GitHub REST API, unauthenticated, public repositories only. (Kiro Crew's `ctx.github_cli` catalog has no releases endpoint and no star count, so it cannot answer these.) | Release and merge: hourly from lock, Yes as soon as it happens, No at the deadline. Stars: at the set time. | Automatic |
 | Web page | URL, plain-language description of the value to read | Agent turn reads the page and returns a value plus the quoted text it came from | On the resolve date | Commissioner confirms or edits on the dashboard |
 
 Any resolver can be overridden by hand on the dashboard. Every override is logged with the old and new value.

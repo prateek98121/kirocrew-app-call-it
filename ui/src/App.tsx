@@ -14,6 +14,13 @@ type Question = {
   state: State; postedAs: string; entries: Entry[]; unreadable: { name: string; raw: string }[]; late: number
   lockAttempts: number; lockError: string; postError: string; answer: number | null; answerNote: string
   results: Result[]; resultsPosted: boolean
+  resolver: Resolver; nextResolveAt: number | null; resolveError: string; resolveStatus?: string
+  needsAnswer: boolean; answerLog: { at: number; by: string; answer: number; previous: number | null; note: string }[]
+}
+type Resolver = {
+  type: 'manual' | 'weather' | 'github'; metric?: string; place?: string; start?: string; end?: string
+  units?: string; yesIf?: number | null; repo?: string; check?: string; tagPattern?: string; pr?: number
+  due?: number; resolveAt?: number
 }
 type League = { channel: string; channelName: string; timezone: string; postAs: 'auto' | 'bot' | 'me' }
 type Row = { user_id: string; name: string; points: number; played: number; wins: number }
@@ -47,6 +54,29 @@ function fmtWhen(epoch: number, tz: string): string {
 
 function fmtValue(q: Question, v: number): string {
   return q.kind === 'number' ? String(v) : q.options[v] ?? '?'
+}
+
+const METRICS: [string, string][] = [
+  ['rain_days', 'Days with rain'], ['snow_days', 'Days with snow'], ['total_rain', 'Total rain'],
+  ['total_snow', 'Total snowfall'], ['max_temp', 'Highest temperature'], ['min_temp', 'Lowest temperature'],
+]
+
+function describeResolver(r: Resolver): string {
+  if (r.type === 'weather') {
+    const label = METRICS.find(([k]) => k === r.metric)?.[1] ?? r.metric
+    return `Open-Meteo: ${label?.toLowerCase()} in ${r.place}, ${r.start} to ${r.end}${r.yesIf != null ? `, Yes at ${r.yesIf} or more` : ''}`
+  }
+  if (r.type === 'github') {
+    if (r.check === 'release') return `GitHub: release of ${r.repo} tagged ${r.tagPattern}`
+    if (r.check === 'pr_merged') return `GitHub: ${r.repo}#${r.pr} merged`
+    return `GitHub: stars on ${r.repo}${r.yesIf != null ? `, Yes at ${r.yesIf} or more` : ''}`
+  }
+  return 'Manual answer'
+}
+
+function toLocalInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 const STATE_LABEL: Record<State, [string, string]> = {
@@ -181,18 +211,44 @@ function NewQuestion({ api, run, tz }: { api: Api; run: RunFn; tz: string }) {
   const [tolerance, setTolerance] = useState('')
   const [lock, setLock] = useState(defaultLock())
   const [busy, setBusy] = useState(false)
+  const [source, setSource] = useState<'manual' | 'weather' | 'github'>('manual')
+  const [place, setPlace] = useState('Seattle')
+  const [metric, setMetric] = useState('rain_days')
+  const [units, setUnits] = useState('us')
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
+  const [yesIf, setYesIf] = useState('')
+  const [repo, setRepo] = useState('')
+  const [check, setCheck] = useState('release')
+  const [tagPattern, setTagPattern] = useState('v*')
+  const [pr, setPr] = useState('')
+  const [due, setDue] = useState(toLocalInput(new Date(Date.now() + 7 * 86400 * 1000)))
+  const needsYesIf = kind === 'yesno' && (source === 'weather' || (source === 'github' && check === 'stars'))
+
+  const resolver = () => {
+    if (source === 'weather') return { type: 'weather', place, metric, units, start, end, yesIf: needsYesIf ? Number(yesIf) : undefined }
+    if (source === 'github') {
+      return {
+        type: 'github', repo, check, due: new Date(due).getTime() / 1000,
+        tagPattern: check === 'release' ? tagPattern : undefined,
+        pr: check === 'pr_merged' ? Number(pr) : undefined,
+        yesIf: needsYesIf ? Number(yesIf) : undefined,
+      }
+    }
+    return { type: 'manual' }
+  }
 
   const submit = async (post: boolean) => {
     setBusy(true)
     const lockAt = new Date(lock).getTime() / 1000
     await run(async () => {
       const out = await call<{ question: Question }>(api, 'post', '/questions', {
-        text, kind, lockAt, post,
+        text, kind, lockAt, post, resolver: resolver(),
         options: kind === 'pick' ? options.split('\n').map((o) => o.trim()).filter(Boolean) : undefined,
         tolerance: kind === 'number' ? Number(tolerance) : undefined,
       })
       if (post && out.question.postError) throw new Error(`Saved as a draft. Posting failed: ${out.question.postError}`)
-      setText(''); setOptions(''); setTolerance('')
+      setText(''); setOptions(''); setTolerance(''); setYesIf('')
     }, post ? 'Posted to Slack.' : 'Saved as a draft.')
     setBusy(false)
   }
@@ -225,6 +281,55 @@ function NewQuestion({ api, run, tz }: { api: Api; run: RunFn; tz: string }) {
               onChange={(e) => setOptions(e.target.value)} />
           </label>
         )}
+        <div className="ci-grid">
+          <label className="ci-field">Answer source
+            <select className="ci-select" value={source} onChange={(e) => setSource(e.target.value as typeof source)}>
+              <option value="manual">I'll enter the answer</option>
+              <option value="weather" disabled={kind === 'pick'}>Weather (Open-Meteo)</option>
+              <option value="github" disabled={kind === 'pick'}>GitHub</option>
+            </select>
+          </label>
+        </div>
+        {source === 'weather' && (
+          <div className="ci-grid">
+            <label className="ci-field">Place<Input value={place} onChange={(e) => setPlace(e.target.value)} /></label>
+            <label className="ci-field">Measure
+              <select className="ci-select" value={metric} onChange={(e) => setMetric(e.target.value)}>
+                {METRICS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </label>
+            <label className="ci-field">Units
+              <select className="ci-select" value={units} onChange={(e) => setUnits(e.target.value)}>
+                <option value="us">°F and inches</option><option value="metric">°C, mm and cm</option>
+              </select>
+            </label>
+            <label className="ci-field">From<Input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+            <label className="ci-field">To<Input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+          </div>
+        )}
+        {source === 'github' && (
+          <div className="ci-grid">
+            <label className="ci-field">Repository<Input value={repo} placeholder="owner/name" onChange={(e) => setRepo(e.target.value.trim())} /></label>
+            <label className="ci-field">Check
+              <select className="ci-select" value={check} onChange={(e) => setCheck(e.target.value)}>
+                <option value="release">A release ships by the deadline</option>
+                <option value="pr_merged">A pull request merges by the deadline</option>
+                <option value="stars">Star count on a date</option>
+              </select>
+            </label>
+            {check === 'release' && <label className="ci-field">Tag pattern<Input value={tagPattern} placeholder="v2.*" onChange={(e) => setTagPattern(e.target.value)} /></label>}
+            {check === 'pr_merged' && <label className="ci-field">Pull request number<Input type="number" value={pr} onChange={(e) => setPr(e.target.value)} /></label>}
+            <label className="ci-field">{check === 'stars' ? 'Count stars at' : 'Deadline'}
+              <Input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
+            </label>
+          </div>
+        )}
+        {needsYesIf && (
+          <label className="ci-field">The answer is Yes when the value is at least
+            <Input type="number" value={yesIf} placeholder="1" onChange={(e) => setYesIf(e.target.value)} />
+          </label>
+        )}
+        {source !== 'manual' && <p className="ci-muted ci-small">Predictions must lock before the date range starts or the deadline. Public GitHub repositories only.</p>}
         <p className="ci-muted ci-small">Slack posts show the lock time in {tz}. Questions about money or about people are refused.</p>
         <div className="ci-row">
           <Btn primary busy={busy} disabled={!text.trim()} onClick={() => submit(true)}>Create and post</Btn>
@@ -264,7 +369,18 @@ function QuestionCard({ q, view, api, run }: { q: Question; view: View; api: Api
         <Badge variant={variant as 'ok'}>{label}</Badge>
       </div>
 
+      {q.resolver?.type !== 'manual' && <div className="ci-muted ci-small ci-top">{describeResolver(q.resolver)}</div>}
       {q.postError && <p className="ci-error">Slack post failed: {q.postError}</p>}
+      {q.state === 'locked' && q.resolver?.type !== 'manual' && !q.needsAnswer && (
+        <div className="ci-row ci-top ci-small">
+          <span className="ci-muted">
+            {q.resolveError ? `Last check failed: ${q.resolveError}` : q.resolveStatus || 'Waiting for the answer.'}
+            {q.nextResolveAt ? ` Next check ${fmtWhen(q.nextResolveAt, tz)}.` : ''}
+          </span>
+          <button className="ci-link" onClick={() => run(() => call(api, 'post', `/questions/${q.id}/resolve`), 'Checked.')}>Check now</button>
+        </div>
+      )}
+      {q.needsAnswer && <p className="ci-error">The automatic answer never arrived{q.resolveError ? ` (${q.resolveError})` : ''}. Enter it below.</p>}
       {q.lockError && q.state === 'posted' && (
         <p className="ci-error">Reading the thread failed{q.lockAttempts >= view.lockFlagAfter ? ` ${q.lockAttempts} times` : ''}: {q.lockError}
           {q.lockAttempts >= view.lockFlagAfter ? ' Retrying every 15 minutes.' : ' Retrying shortly.'}</p>
@@ -288,6 +404,11 @@ function QuestionCard({ q, view, api, run }: { q: Question; view: View; api: Api
         <>
           <div className="ci-top"><strong>Answer:</strong> {q.answer !== null && fmtValue(q, q.answer)}
             {q.answerNote && <span className="ci-muted"> · {q.answerNote}</span>}</div>
+          {q.answerLog?.length > 1 && (
+            <div className="ci-muted ci-small">Answer changed {q.answerLog.length - 1} {q.answerLog.length === 2 ? 'time' : 'times'}:{' '}
+              {q.answerLog.slice(1).map((l) => `${l.previous !== null ? fmtValue(q, l.previous) : '?'} to ${fmtValue(q, l.answer)} by ${l.by === 'auto' ? 'auto' : 'you'}`).join('; ')}
+            </div>
+          )}
           <table className="ci-table">
             <tbody>
               {q.results.map((r) => (
@@ -299,7 +420,7 @@ function QuestionCard({ q, view, api, run }: { q: Question; view: View; api: Api
         </>
       )}
 
-      {(q.state === 'locked' || fixing) && (
+      {((q.state === 'locked' && (q.resolver?.type === 'manual' || q.needsAnswer)) || fixing) && (
         <div className="ci-row ci-wrap ci-top">
           {q.kind === 'number'
             ? <Input type="number" value={answer} placeholder="The real answer" onChange={(e) => setAnswer(e.target.value)} />
@@ -319,6 +440,8 @@ function QuestionCard({ q, view, api, run }: { q: Question; view: View; api: Api
         {q.state === 'draft' && <Btn primary onClick={() => run(() => call(api, 'post', `/questions/${q.id}/post`), 'Posted to Slack.')}>Post to Slack</Btn>}
         {q.state === 'posted' && <Btn onClick={() => run(() => call(api, 'post', `/questions/${q.id}/lock`), 'Locked.')}>Lock now</Btn>}
         {q.state === 'scored' && !fixing && <button className="ci-link" onClick={() => setFixing(true)}>Correct the answer</button>}
+        {q.state === 'locked' && q.resolver?.type !== 'manual' && !q.needsAnswer && !fixing &&
+          <button className="ci-link" onClick={() => setFixing(true)}>Enter the answer by hand</button>}
         <button className="ci-link ci-danger" onClick={del}>Delete</button>
       </div>
     </Card>

@@ -121,7 +121,7 @@ class Store:
         self._mutate(fn)
 
     # --------------------------------------------------------- questions
-    def create_question(self, body: dict[str, Any]) -> dict[str, Any]:
+    def create_question(self, body: dict[str, Any], resolver: dict[str, Any] | None = None) -> dict[str, Any]:
         text = " ".join(str(body.get("text") or "").split())
         kind = body.get("kind")
         if not text:
@@ -172,6 +172,8 @@ class Store:
                 "entries": [], "unreadable": [], "late": 0, "lockedAt": None, "lockAttempts": 0,
                 "lockError": "", "answer": None, "answerNote": "", "results": [], "scoredAt": None,
                 "resultsPosted": False, "postError": "",
+                "resolver": resolver or {"type": "manual"}, "nextResolveAt": None, "resolveError": "",
+                "needsAnswer": False, "answerLog": [],
             }
             data["questions"].append(q)
             return q
@@ -207,7 +209,7 @@ class Store:
         return self.patch_question(qid, state="posted", lockAttempts=q["lockAttempts"] + 1,
                                    lastLockAttempt=_now(), lockError=error[:300])
 
-    def score(self, qid: str, raw_answer: Any, note: str = "") -> dict[str, Any]:
+    def score(self, qid: str, raw_answer: Any, note: str = "", by: str = "commissioner") -> dict[str, Any]:
         q = self.get_question(qid)
         if q["state"] not in ("locked", "scored"):
             raise CallItError("bad_state", "Answers can be entered once predictions are locked.")
@@ -224,8 +226,11 @@ class Store:
             if not 0 <= answer < len(q["options"]):
                 raise CallItError("bad_input", "Pick one of the question's options.")
         results = score_entries(q, answer)
+        log = [*(q.get("answerLog") or []),
+               {"at": _now(), "by": by, "answer": answer, "previous": q.get("answer"), "note": str(note or "")[:300]}]
         return self.patch_question(qid, state="scored", answer=answer, answerNote=str(note or "")[:300],
-                                   results=results, scoredAt=_now(), resultsPosted=False)
+                                   results=results, scoredAt=_now(), resultsPosted=False, answerLog=log[-50:],
+                                   needsAnswer=False, resolveError="")
 
     def due_for_lock(self, now: float | None = None) -> list[dict[str, Any]]:
         now = _now() if now is None else now
@@ -237,6 +242,18 @@ class Store:
                     now - float(q.get("lastLockAttempt") or 0) < LOCK_RETRY_BACKOFF:
                 continue
             due.append(q)
+        return due
+
+    def due_for_resolve(self, now: float | None = None) -> list[dict[str, Any]]:
+        """Locked questions with an automatic answer source whose next check is due."""
+        now = _now() if now is None else now
+        due = []
+        for q in self.read()["questions"]:
+            r = q.get("resolver") or {}
+            if q["state"] != "locked" or r.get("type") in (None, "manual") or q.get("needsAnswer"):
+                continue
+            if now >= float(q.get("nextResolveAt") or 0):
+                due.append(q)
         return due
 
     # ------------------------------------------------------------ seasons

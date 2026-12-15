@@ -113,7 +113,8 @@ async def _league(request: web.Request, engine: Engine, body: dict[str, Any]) ->
 
 
 async def _create(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
-    q = await asyncio.to_thread(engine.store.create_question, body)
+    resolver = await engine.prepare_resolver(body.get("resolver"), kind=body.get("kind"), lock_at=body.get("lockAt"))
+    q = await asyncio.to_thread(engine.store.create_question, body, resolver)
     if body.get("post"):
         try:
             q = await engine.post_question(q["id"])
@@ -138,6 +139,13 @@ async def _answer(request: web.Request, engine: Engine, body: dict[str, Any]) ->
     return {"question": await engine.score_and_post(_qid(request), body.get("answer"), body.get("note") or "")}
 
 
+async def _resolve_now(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    q = await asyncio.to_thread(engine.store.get_question, _qid(request))
+    if q["state"] != "locked" or (q.get("resolver") or {}).get("type") in (None, "manual"):
+        raise CallItError("bad_state", "Only a locked question with an automatic answer can be checked.")
+    return {"question": await engine.resolve_question(q["id"])}
+
+
 async def _delete(request: web.Request, engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
     await asyncio.to_thread(engine.store.delete_question, _qid(request))
     return {}
@@ -156,6 +164,7 @@ def register_routes(ctx: Any) -> list[Route]:
         Route("POST", "/questions/{qid}/post", h(_post, write="post_question")),
         Route("POST", "/questions/{qid}/lock", h(_lock_now, write="lock_question")),
         Route("POST", "/questions/{qid}/answer", h(_answer, write="score_question")),
+        Route("POST", "/questions/{qid}/resolve", h(_resolve_now, write="resolve_question")),
         Route("DELETE", "/questions/{qid}", h(_delete, write="delete_question")),
         Route("POST", "/seasons", h(_season, write="new_season")),
     ]

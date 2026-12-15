@@ -8,6 +8,8 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from .resolvers import describe
+
 
 def _when(epoch: float, tz: str) -> str:
     dt = datetime.fromtimestamp(epoch, ZoneInfo(tz))
@@ -38,6 +40,8 @@ def question_post(q: dict[str, Any], tz: str) -> str:
         lines.append(f"Reply in this thread with a letter or an option, for example: {q['options'][0]}")
         lines.append("Replies in the channel itself don't count, only replies in this thread.")
         lines.append("Fewer people right means more points for each of them.")
+    if q.get("resolver", {}).get("type") not in (None, "manual"):
+        lines.append(describe(q["resolver"]))
     lines.append("Feeling sure? Add 2x or 3x. Miss at 2x and you lose 25 points, at 3x you lose 50.")
     lines.append(f"Predictions lock {_when(q['lockAt'], tz)}. Your latest reply before then counts.")
     lines.append("Points only. Nothing to win but bragging rights.")

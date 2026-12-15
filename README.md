@@ -12,7 +12,14 @@ Points only. Questions about money, bets or prizes, and questions about people (
 2. Call It posts it in the league's channel with how to answer.
 3. Players reply in the thread, for example `B`, `Team Blue 2x` or `4`. Each player's latest readable reply before the lock counts.
 4. At the lock time, Call It reads the thread once, records every call, and posts "Locked" with anyone whose reply it could not read.
-5. Enter the real answer on the page. Call It scores every call and posts the results and season standings.
+5. Call It finds the answer itself for weather and GitHub questions, or you enter it on the page. Then it scores every call and posts the results and season standings.
+
+## Automatic answers
+
+- **Weather**, from [Open-Meteo](https://open-meteo.com/), free with no key: days with rain or snow, total rain or snowfall, or the highest or lowest temperature for a place and a date range. Call It checks after the range ends, and again every 3 hours until Open-Meteo has every day. A yes / no question says the value that makes it Yes.
+- **GitHub**, from the public GitHub API, public repositories only: whether a release matching a tag pattern ships by a deadline, whether a pull request merges by a deadline, or the star count at a time. A release or merge that happens before the deadline answers Yes as soon as predictions are locked.
+- Predictions must lock before the date range starts or the deadline.
+- If no answer arrives within 7 days of the due date, the question asks you for it. You can enter or correct any answer by hand, and the page shows every change.
 
 ## Scoring
 
@@ -32,7 +39,7 @@ Everything lives in the app's data folder on your machine, in `callit.json`: the
 
 ## Status
 
-Milestone 1 of the [spec](SPEC.md): questions, posting, locking, reading replies and manual answers. Automatic answers from weather and GitHub, the web-page resolver and written commentary come next.
+Milestones 1 and 2 of the [spec](SPEC.md): questions, posting, locking, reading replies, manual answers, and automatic answers from weather and GitHub. The web-page answer source and written commentary come next.
 
 ## Development
 

@@ -15,7 +15,7 @@ import re
 import time
 from typing import Any
 
-from . import parser, posts, slack_mcp
+from . import parser, posts, resolvers, slack_mcp
 from .store import CallItError, Store
 
 log = logging.getLogger("call-it")
@@ -129,8 +129,8 @@ class Engine:
             q = self.store.patch_question(qid, postError=exc.message)
         return q
 
-    async def score_and_post(self, qid: str, answer: Any, note: str) -> dict[str, Any]:
-        q = self.store.score(qid, answer, note)
+    async def score_and_post(self, qid: str, answer: Any, note: str, by: str = "commissioner") -> dict[str, Any]:
+        q = self.store.score(qid, answer, note, by=by)
         text = posts.results_post(q, self.store.standings())
         try:
             ts, _ = await self.post(text, thread_ts=q["postTs"], mode=q["postedAs"])
@@ -139,6 +139,38 @@ class Engine:
         except CallItError as exc:
             q = self.store.patch_question(qid, postError=exc.message)
         return q
+
+    # ----------------------------------------------------------- resolve
+    fetch = staticmethod(resolvers.http_fetch)
+
+    async def prepare_resolver(self, raw: dict[str, Any] | None, *, kind: str, lock_at: Any) -> dict[str, Any]:
+        try:
+            lock = float(lock_at)
+        except (TypeError, ValueError) as exc:
+            raise CallItError("bad_input", "Set when predictions lock.") from exc
+        try:
+            return await asyncio.to_thread(resolvers.prepare, raw, kind=kind, lock_at=lock, fetch=self.fetch)
+        except resolvers.ResolverError as exc:
+            raise CallItError("bad_resolver", str(exc)) from exc
+
+    async def resolve_question(self, qid: str, now: float | None = None) -> dict[str, Any]:
+        """Try the question's automatic answer once. Scores and posts when it is known."""
+        now = time.time() if now is None else now
+        q = self.store.get_question(qid)
+        r = q.get("resolver") or {}
+        give_up_at = float(r.get("resolveAt") or now) + resolvers.GIVE_UP_AFTER
+        try:
+            outcome = await asyncio.to_thread(resolvers.resolve, q, self.fetch, now)
+        except resolvers.ResolverError as exc:
+            if now >= give_up_at:
+                return self.store.patch_question(qid, needsAnswer=True, resolveError=str(exc)[:300])
+            return self.store.patch_question(qid, resolveError=str(exc)[:300], nextResolveAt=now + resolvers.HOUR)
+        if isinstance(outcome, resolvers.Pending):
+            if now >= give_up_at:
+                return self.store.patch_question(qid, needsAnswer=True, resolveError=outcome.reason)
+            return self.store.patch_question(qid, resolveError="", resolveStatus=outcome.reason,
+                                             nextResolveAt=max(outcome.retry_after, now + 60))
+        return await self.score_and_post(qid, outcome.value, outcome.note, by="auto")
 
     # --------------------------------------------------------------- tick
     async def tick(self) -> None:
@@ -150,6 +182,11 @@ class Engine:
                     await self.lock_question(q["id"])
                 except CallItError as exc:
                     log.warning("call-it: lock of %s failed: %s", q["id"], exc.message)
+            for q in self.store.due_for_resolve():
+                try:
+                    await self.resolve_question(q["id"])
+                except CallItError as exc:
+                    log.warning("call-it: resolve of %s failed: %s", q["id"], exc.message)
 
     def _recover(self) -> None:
         """A question left in 'locking' by a restart goes back to 'posted' to retry."""
