@@ -41,9 +41,8 @@ async def on_startup(ctx: Any) -> None:
 
 
 async def on_shutdown(ctx: Any) -> None:
-    engine = _ENGINES.pop(str(Path(getattr(ctx, "data_dir"))), None)
-    if engine is not None:
-        await engine.stop()
+    engine = _ENGINES.pop(str(Path(getattr(ctx, "data_dir"))), None) or Engine(ctx, Store(Path(ctx.data_dir)))
+    await engine.stop()
 
 
 def _error(exc: CallItError) -> web.Response:

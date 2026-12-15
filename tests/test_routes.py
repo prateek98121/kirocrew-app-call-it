@@ -130,3 +130,27 @@ async def test_writes_need_owner(tmp_path):
         assert r.status == 200
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_only_one_background_loop(tmp_path, monkeypatch):
+    import asyncio
+    from backend import engine as engine_mod
+
+    async def idle_tick(self):
+        return None
+    monkeypatch.setattr(engine_mod.Engine, "tick", idle_tick)
+    ctx = SimpleNamespace(data_dir=tmp_path, slack=None)
+    routes._ENGINES.clear()
+    await routes.on_startup(ctx)
+    first = routes._ENGINES[str(tmp_path)]._task
+    routes._ENGINES.clear()  # what a module reload looks like: the new copy has an empty registry
+    await routes.on_startup(ctx)
+    await asyncio.sleep(0)
+    assert first.cancelled() or first.done()
+    running = [t for t in asyncio.all_tasks() if t.get_name() == engine_mod.TASK_NAME and not t.done()]
+    assert len(running) == 1
+    routes._ENGINES.clear()
+    await routes.on_shutdown(ctx)
+    await asyncio.sleep(0)
+    assert not [t for t in asyncio.all_tasks() if t.get_name() == engine_mod.TASK_NAME and not t.done()]

@@ -20,6 +20,7 @@ from .store import CallItError, Store
 
 log = logging.getLogger("kiro_crew.apps.call_it")
 TICK_SECONDS = 60
+TASK_NAME = "call-it-tick"
 _TS = re.compile(r'"(?:ts|messageTs|timestamp)"\s*:\s*"(\d{9,11}\.\d{3,6})"')
 _TS_ATTR = re.compile(r'\bts="(\d{9,11}\.\d{3,6})"')
 _PERMALINK_TS = re.compile(r"/p(\d{10})(\d{6})")
@@ -216,11 +217,28 @@ class Engine:
         self.start()
 
     def start(self) -> None:
-        if self._task is None or self._task.done():
-            self._task = asyncio.get_running_loop().create_task(self._loop(), name="call-it-tick")
+        """Start this engine's loop, cancelling every other Call It loop in the gateway.
+
+        The gateway reloads the app's modules on update, so a loop started by an
+        earlier copy of this module can outlive its shutdown hook. Tasks are found
+        by name on the running event loop, which every copy shares.
+        """
+        if self._task is not None and not self._task.done():
+            return
+        loop = asyncio.get_running_loop()
+        for task in asyncio.all_tasks(loop):
+            if task.get_name() == TASK_NAME and not task.done():
+                task.cancel()
+                log.info("call-it: cancelled a leftover background loop")
+        self._task = loop.create_task(self._loop(), name=TASK_NAME)
 
     async def stop(self) -> None:
         task, self._task = self._task, None
+        if task is None:
+            # Shut down by a different copy of this module: stop the loop by name.
+            for other in asyncio.all_tasks():
+                if other.get_name() == TASK_NAME and not other.done():
+                    task = other
         if task is not None:
             task.cancel()
             try:
