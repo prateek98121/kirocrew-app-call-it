@@ -204,3 +204,26 @@ def test_posts_render():
     assert "Ben" in posts.lock_post(q) and "Alpha: 0  Beta: 1" in posts.lock_post(q)
     out = posts.results_post(q, [{"name": "Ana", "points": 800}])
     assert "The answer: Beta" in out and "Season standings" in out
+
+
+# ------------------------------------------------------------- rate limits
+@pytest.mark.asyncio
+async def test_rate_limit_retry(monkeypatch):
+    from backend import slack_mcp
+
+    async def no_sleep(_):
+        return None
+    monkeypatch.setattr(slack_mcp.asyncio, "sleep", no_sleep)
+    calls = []
+
+    async def flaky():
+        calls.append(1)
+        if len(calls) < 2:
+            raise slack_mcp.SlackMcpError('get_thread failed: {"error": "SLACK_RATE_LIMITED", "retryAfterMs": 500}')
+        return "ok"
+    assert await slack_mcp._with_rate_limit_retry(flaky) == "ok" and len(calls) == 2
+
+    async def broken():
+        raise slack_mcp.SlackMcpError("channel_not_found")
+    with pytest.raises(slack_mcp.SlackMcpError):
+        await slack_mcp._with_rate_limit_retry(broken)

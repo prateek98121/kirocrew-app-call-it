@@ -14,6 +14,7 @@ import asyncio
 import itertools
 import json
 import os
+import re
 import shutil
 from typing import Any
 
@@ -154,9 +155,31 @@ class SlackMcpSession:
             return joined
 
 
+_RETRY_AFTER = re.compile(r'"retryAfterMs"\s*:\s*(\d+)')
+RATE_LIMIT_RETRIES = 2
+MAX_RETRY_WAIT = 60.0
+
+
+async def _with_rate_limit_retry(fn):
+    """Slack answers 429 when sign-ins come too fast. Wait as told, then retry."""
+    for attempt in range(RATE_LIMIT_RETRIES + 1):
+        try:
+            return await fn()
+        except SlackMcpError as exc:
+            text = str(exc)
+            if "RATE_LIMITED" not in text or attempt == RATE_LIMIT_RETRIES:
+                raise
+            m = _RETRY_AFTER.search(text)
+            wait = min(MAX_RETRY_WAIT, (int(m.group(1)) / 1000 if m else 15) + 1)
+            await asyncio.sleep(wait)
+
+
 async def get_thread(channel: str, thread_ts: str, *, launcher: list[str] | None = None) -> Any:
-    async with SlackMcpSession(launcher) as session:
-        return await session.call("get_thread", {"channel": channel, "threadTs": thread_ts, "limit": 1000})
+
+    async def once():
+        async with SlackMcpSession(launcher) as session:
+            return await session.call("get_thread", {"channel": channel, "threadTs": thread_ts, "limit": 1000})
+    return await _with_rate_limit_retry(once)
 
 
 async def post_message(channel: str, text: str, *, thread_ts: str | None = None,
@@ -164,5 +187,8 @@ async def post_message(channel: str, text: str, *, thread_ts: str | None = None,
     args: dict[str, Any] = {"channel": channel, "text": text, "asUser": True, "unfurl_links": False}
     if thread_ts:
         args["replyTo"] = thread_ts
-    async with SlackMcpSession(launcher) as session:
-        return await session.call("post_message", args)
+
+    async def once():
+        async with SlackMcpSession(launcher) as session:
+            return await session.call("post_message", args)
+    return await _with_rate_limit_retry(once)
