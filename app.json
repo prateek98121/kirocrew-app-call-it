@@ -1,6 +1,6 @@
 {
   "name": "call-it",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "displayName": "Call It",
   "description": "Run a prediction league in a Slack channel. Post a question with a measurable answer, let the channel reply with their calls, lock predictions on time, enter the answer, and post scores and season standings. Points only, and questions about events, never about people.",
   "author": "prateek98121",

@@ -15,12 +15,14 @@ import re
 import time
 from typing import Any
 
-from . import agent, board, parser, posts, resolvers, slack_mcp, webpage
+from . import agent, board, commands, parser, posts, resolvers, slack_mcp, webpage
 from .store import CallItError, Store
 
 log = logging.getLogger("kiro_crew.apps.call_it")
 TICK_SECONDS = 60
 TASK_NAME = "call-it-tick"
+COMMAND_POLL_SECONDS = 120
+COMMAND_WINDOW = 7 * 86400  # scored questions accept corrections for a week
 _TS = re.compile(r'"(?:ts|messageTs|timestamp)"\s*:\s*"(\d{9,11}\.\d{3,6})"')
 _TS_ATTR = re.compile(r'\bts="(\d{9,11}\.\d{3,6})"')
 _PERMALINK_TS = re.compile(r"/p(\d{10})(\d{6})")
@@ -54,6 +56,7 @@ class Engine:
         self._busy = asyncio.Lock()
         self.last_tick: float | None = None
         self.board_dirty = True
+        self._last_command_poll = 0.0
         self._board_lock = asyncio.Lock()
 
     # ------------------------------------------------------------ posting
@@ -119,6 +122,7 @@ class Engine:
         self.store.patch_question(qid, state="locking")
         try:
             payload = await slack_mcp.get_thread(q["channel"], q["postTs"])
+            self._learn_organizer(payload, q)
             snap = parser.snapshot(payload, kind="number" if q["kind"] == "number" else "pick",
                                    options=q["options"], parent_ts=q["postTs"], lock_ts=float(q["lockAt"]),
                                    skip_ts=set(q.get("ourTs") or []))
@@ -126,12 +130,96 @@ class Engine:
             self.store.record_lock_failure(qid, str(exc))
             raise CallItError("slack_failed", f"Could not read the thread: {exc}", 502) from exc
         q = self.store.record_lock(qid, snap, time.time())
+        text = posts.lock_post(q)
+        if (q.get("resolver") or {}).get("type") in (None, "manual"):
+            text += "\n" + commands.organizer_hint(q)
         try:
-            ts, _ = await self.post(posts.lock_post(q), thread_ts=q["postTs"], mode=q["postedAs"])
+            ts, _ = await self.post(text, thread_ts=q["postTs"], mode=q["postedAs"])
             q = self.store.patch_question(qid, ourTs=[*q.get("ourTs", []), ts])
         except CallItError as exc:
             q = self.store.patch_question(qid, postError=exc.message)
         return q
+
+    def _learn_organizer(self, payload: Any, q: dict[str, Any]) -> None:
+        """When Call It posts as the owner, the thread's first message names the owner's Slack id."""
+        if q.get("postedAs") != "me" or self.store.read()["league"].get("commissionerId"):
+            return
+        try:
+            thread = parser.decode_thread(payload)
+        except ValueError:
+            return
+        for msg in thread.get("messages") or []:
+            if isinstance(msg, dict) and msg.get("isThreadParent"):
+                uid, _ = parser._user(msg)
+                if uid:
+                    self.store.set_identity(commissioner_id=uid)
+                return
+
+    async def _thread_note(self, q: dict[str, Any], text: str) -> None:
+        try:
+            ts, _ = await self.post(text, thread_ts=q["postTs"], mode=q.get("postedAs") or None)
+            self.store.patch_question(q["id"], ourTs=[*(self.store.get_question(q["id"]).get("ourTs") or []), ts])
+        except CallItError as exc:
+            self.store.patch_question(q["id"], postError=exc.message)
+
+    async def check_commands(self, now: float | None = None) -> None:
+        """Read the organizer's answer commands from the threads of questions that need or have an answer."""
+        now = time.time() if now is None else now
+        league = self.store.read()["league"]
+        organizer = league.get("commissionerId") or ""
+        if not organizer:
+            return
+
+        def wanted(q: dict[str, Any]) -> bool:
+            recent = now - float(q.get("scoredAt") or 0) < COMMAND_WINDOW
+            return bool(q.get("postTs")) and (q["state"] == "locked" or (q["state"] == "scored" and recent))
+
+        targets = [q for q in self.store.read()["questions"] if wanted(q)]
+        if not targets:
+            return
+        payloads: dict[str, Any] = {}
+        try:
+            async with slack_mcp.SlackMcpSession() as s:
+                for q in targets:
+                    payloads[q["id"]] = await s.call("get_thread", {"channel": q["channel"], "threadTs": q["postTs"],
+                                                                    "limit": 1000})
+        except slack_mcp.SlackMcpError as exc:
+            log.warning("call-it: reading organizer replies failed: %s", exc)
+        for q in targets:
+            if q["id"] not in payloads:
+                continue
+            seen = set(q.get("commandsSeen") or [])
+            try:
+                found = commands.find_commands(payloads[q["id"]], q, organizer, seen)
+            except ValueError:
+                continue
+            for cmd in found:
+                seen.add(cmd.ts)
+                self.store.patch_question(q["id"], commandsSeen=sorted(seen)[-200:])
+                await self._run_command(q["id"], cmd)
+
+    async def _run_command(self, qid: str, cmd: commands.Command) -> None:
+        q = self.store.get_question(qid)
+        try:
+            if cmd.error:
+                await self._thread_note(q, cmd.error)
+            elif cmd.verb == "answer":
+                if q["state"] not in ("locked", "scored"):
+                    return
+                await self.score_and_post(qid, cmd.value, "Entered in Slack by the organizer", by="commissioner")
+                if q.get("proposal"):
+                    self.store.patch_question(qid, proposal=None)
+            elif cmd.verb == "confirm":
+                if q.get("proposal"):
+                    await self.confirm_proposal(qid)
+                else:
+                    await self._thread_note(q, "There's no found answer to confirm. Reply `answer` and the value.")
+            elif cmd.verb == "reject":
+                if q.get("proposal"):
+                    await self.reject_proposal(qid)
+                    await self._thread_note(q, "Got it. Call It will check the page again in about 3 hours.")
+        except CallItError as exc:
+            await self._thread_note(q, f"Couldn't do that: {exc.message}")
 
     async def score_and_post(self, qid: str, answer: Any, note: str, by: str = "commissioner") -> dict[str, Any]:
         q = self.store.score(qid, answer, note, by=by)
@@ -182,11 +270,20 @@ class Engine:
             outcome = f"Could not read the page: {exc}"
         if isinstance(outcome, dict):
             proposal = {**outcome, "url": url, "at": now}
-            return self.store.patch_question(q["id"], proposal=proposal, resolveError="",
-                                             resolveStatus="Proposed an answer. Confirm it to score.")
+            q = self.store.patch_question(q["id"], proposal=proposal, resolveError="",
+                                          resolveStatus="Proposed an answer. Confirm it to score.")
+            await self._thread_note(q, f"🔎 Found on {url}: {posts.value_text(q, outcome['value'])} "
+                                       f"(\"{outcome['quote'][:160]}\").\nOrganizer: reply `confirm` to score it, "
+                                       f"`reject` if it's wrong, or `answer` and the right value.")
+            return self.store.get_question(q["id"])
         if now >= give_up_at:
-            return self.store.patch_question(q["id"], needsAnswer=True, resolveError=outcome[:300])
+            return await self._needs_answer(q["id"], outcome)
         return self.store.patch_question(q["id"], resolveError=outcome[:300], nextResolveAt=now + 3 * resolvers.HOUR)
+
+    async def _needs_answer(self, qid: str, reason: str) -> dict[str, Any]:
+        q = self.store.patch_question(qid, needsAnswer=True, resolveError=str(reason)[:300])
+        await self._thread_note(q, "Call It couldn't find the answer automatically. " + commands.organizer_hint(q))
+        return self.store.get_question(qid)
 
     async def confirm_proposal(self, qid: str) -> dict[str, Any]:
         q = self.store.get_question(qid)
@@ -216,11 +313,11 @@ class Engine:
             outcome = await asyncio.to_thread(resolvers.resolve, q, self.fetch, now)
         except resolvers.ResolverError as exc:
             if now >= give_up_at:
-                return self.store.patch_question(qid, needsAnswer=True, resolveError=str(exc)[:300])
+                return await self._needs_answer(qid, str(exc))
             return self.store.patch_question(qid, resolveError=str(exc)[:300], nextResolveAt=now + resolvers.HOUR)
         if isinstance(outcome, resolvers.Pending):
             if now >= give_up_at:
-                return self.store.patch_question(qid, needsAnswer=True, resolveError=outcome.reason)
+                return await self._needs_answer(qid, outcome.reason)
             return self.store.patch_question(qid, resolveError="", resolveStatus=outcome.reason,
                                              nextResolveAt=max(outcome.retry_after, now + 60))
         return await self.score_and_post(qid, outcome.value, outcome.note, by="auto")
@@ -299,6 +396,12 @@ class Engine:
                     await self.resolve_question(q["id"])
                 except CallItError as exc:
                     log.warning("call-it: resolve of %s failed: %s", q["id"], exc.message)
+            if time.time() - self._last_command_poll >= COMMAND_POLL_SECONDS:
+                self._last_command_poll = time.time()
+                try:
+                    await self.check_commands()
+                except Exception:  # noqa: BLE001 - keep the tick going
+                    log.exception("call-it: organizer command check failed")
             await self._maybe_refresh_board()
 
     def _board_fingerprint(self) -> str:

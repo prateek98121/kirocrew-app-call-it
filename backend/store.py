@@ -27,6 +27,13 @@ LOCK_ATTEMPTS_BEFORE_FLAG = 3
 LOCK_RETRY_BACKOFF = 15 * 60
 
 
+# Fields added after the first release. Questions saved by an older version get these on read.
+QUESTION_DEFAULTS: dict[str, Any] = {
+    "resolver": {"type": "manual"}, "nextResolveAt": None, "resolveError": "", "needsAnswer": False,
+    "answerLog": [], "proposal": None, "ourTs": [],
+}
+
+
 class CallItError(Exception):
     def __init__(self, code: str, message: str, status: int = 400) -> None:
         super().__init__(message)
@@ -61,7 +68,12 @@ class Store:
                 "questions": [],
             }
         with self._path.open(encoding="utf-8") as fh:
-            return json.load(fh)
+            data = json.load(fh)
+        for q in data.get("questions", []):
+            for key, value in QUESTION_DEFAULTS.items():
+                if key not in q or (key == "resolver" and not isinstance(q[key], dict)):
+                    q[key] = json.loads(json.dumps(value))
+        return data
 
     def _save(self, data: dict[str, Any]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)

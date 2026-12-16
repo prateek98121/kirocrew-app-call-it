@@ -65,7 +65,8 @@ const METRICS: [string, string][] = [
   ['total_snow', 'Total snowfall'], ['max_temp', 'Highest temperature'], ['min_temp', 'Lowest temperature'],
 ]
 
-function describeResolver(r: Resolver): string {
+function describeResolver(r: Resolver | undefined): string {
+  if (!r) return 'Manual answer'
   if (r.type === 'weather') {
     const label = METRICS.find(([k]) => k === r.metric)?.[1] ?? r.metric
     return `Open-Meteo: ${label?.toLowerCase()} in ${r.place}, ${r.start} to ${r.end}${r.yesIf != null ? `, Yes at ${r.yesIf} or more` : ''}`
@@ -417,9 +418,9 @@ function QuestionCard({ q, view, api, run }: { q: Question; view: View; api: Api
         <Badge variant={variant as 'ok'}>{label}</Badge>
       </div>
 
-      {q.resolver?.type !== 'manual' && <div className="ci-muted ci-small ci-top">{describeResolver(q.resolver)}</div>}
+      {q.resolver && q.resolver.type !== 'manual' && <div className="ci-muted ci-small ci-top">{describeResolver(q.resolver)}</div>}
       {q.postError && <p className="ci-error">Slack post failed: {q.postError}</p>}
-      {q.state === 'locked' && q.resolver?.type !== 'manual' && !q.needsAnswer && !q.proposal && (
+      {q.state === 'locked' && q.resolver && q.resolver.type !== 'manual' && !q.needsAnswer && !q.proposal && (
         <div className="ci-row ci-top ci-small">
           <span className="ci-muted">
             {q.resolveError ? `Last check failed: ${q.resolveError}` : q.resolveStatus || 'Waiting for the answer.'}
@@ -480,7 +481,7 @@ function QuestionCard({ q, view, api, run }: { q: Question; view: View; api: Api
         </>
       )}
 
-      {((q.state === 'locked' && (q.resolver?.type === 'manual' || q.needsAnswer)) || fixing) && (
+      {((q.state === 'locked' && (!q.resolver || q.resolver.type === 'manual' || q.needsAnswer)) || fixing) && (
         <div className="ci-row ci-wrap ci-top">
           {q.kind === 'number'
             ? <Input type="number" value={answer} placeholder="The real answer" onChange={(e) => setAnswer(e.target.value)} />
@@ -500,7 +501,7 @@ function QuestionCard({ q, view, api, run }: { q: Question; view: View; api: Api
         {q.state === 'draft' && <Btn primary onClick={() => run(() => call(api, 'post', `/questions/${q.id}/post`), 'Posted to Slack.')}>Post to Slack</Btn>}
         {q.state === 'posted' && <Btn onClick={() => run(() => call(api, 'post', `/questions/${q.id}/lock`), 'Locked.')}>Lock now</Btn>}
         {q.state === 'scored' && !fixing && <button className="ci-link" onClick={() => setFixing(true)}>Correct the answer</button>}
-        {q.state === 'locked' && q.resolver?.type !== 'manual' && !q.needsAnswer && !fixing &&
+        {q.state === 'locked' && q.resolver && q.resolver.type !== 'manual' && !q.needsAnswer && !fixing &&
           <button className="ci-link" onClick={() => setFixing(true)}>Enter the answer by hand</button>}
         <button className="ci-link ci-danger" onClick={del}>Delete</button>
       </div>

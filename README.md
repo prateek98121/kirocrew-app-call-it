@@ -14,6 +14,15 @@ Points only. Questions about money, bets or prizes, and questions about people (
 4. At the lock time, Call It reads the thread once, records every call, and posts "Locked" with anyone whose reply it could not read.
 5. Call It finds the answer itself for weather and GitHub questions, or you enter it on the page. Then it scores every call and posts the results and season standings.
 
+## Answering in Slack
+
+The organizer answers in the question's own thread, after it locks:
+
+- `answer 12`, `answer B` or `answer yes` scores the question. Sent again on a scored question, it corrects the answer and re-scores.
+- `confirm` accepts an answer Call It found on a web page, and `reject` turns it down so Call It checks again later.
+
+Only the organizer's replies count as commands, and only after the lock (before it, the organizer plays like everyone else). Call It reads them within about two minutes. The organizer is the Slack account Call It posts as, recorded the first time a question locks. The Call It page can still do all of this too.
+
 ## Automatic answers
 
 - **Weather**, from [Open-Meteo](https://open-meteo.com/), free with no key: days with rain or snow, total rain or snowfall, or the highest or lowest temperature for a place and a date range. Call It checks after the range ends, and again every 3 hours until Open-Meteo has every day. A yes / no question says the value that makes it Yes.

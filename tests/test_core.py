@@ -250,3 +250,13 @@ async def test_auth_refresh_retry(monkeypatch):
         raise slack_mcp.SlackMcpError('get_thread failed: {"error": "AUTH_ERROR", "message": "not signed in"}')
     with pytest.raises(slack_mcp.SlackMcpError):
         await slack_mcp._with_rate_limit_retry(signed_out)
+
+
+def test_questions_from_older_versions_get_defaults(tmp_path):
+    (tmp_path / "callit.json").write_text(json.dumps({
+        "version": 1, "league": {"channel": "C1", "timezone": "America/Los_Angeles"}, "season": "s1",
+        "seasons": [{"id": "s1", "name": "Season 1"}],
+        "questions": [{"id": "old", "text": "Rain?", "kind": "yesno", "options": ["Yes", "No"], "state": "locked",
+                       "lockAt": 1, "createdAt": 1, "season": "s1", "entries": []}]}))
+    q = Store(tmp_path).view()["questions"][0]
+    assert q["resolver"] == {"type": "manual"} and q["answerLog"] == [] and q["proposal"] is None

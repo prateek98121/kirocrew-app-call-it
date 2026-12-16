@@ -114,7 +114,8 @@ async def test_web_answer_waits_for_confirmation(tmp_path, monkeypatch):
     out = await engine.resolve_question(q["id"], now=now)  # before the check time
     assert not out.get("proposal") and out["nextResolveAt"] == q["resolver"]["resolveAt"]
     out = await engine.resolve_question(q["id"], now=now + 601)
-    assert out["state"] == "locked" and out["proposal"]["value"] == 27 and posted == []
+    assert out["state"] == "locked" and out["proposal"]["value"] == 27
+    assert len(posted) == 1 and "reply `confirm`" in posted[0] and "Seahawks 27" in posted[0]
     assert store.due_for_resolve(now=now + 10 ** 6) == []  # nothing re-checks while a proposal waits
     out = await engine.confirm_proposal(q["id"])
     assert out["state"] == "scored" and out["answer"] == 27 and out["proposal"] is None
